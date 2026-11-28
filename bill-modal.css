@@ -142,6 +142,12 @@
   border-color: var(--accent-orange);
 }
 
+/* ── Pause / Resume in the footer ─────────────────────────── */
+/* Sits at the left edge, apart from Cancel and Save. */
+.bill-modal-toggle-wrap {
+  margin-right: auto;
+}
+
 /* ── Bill Error Banner ────────────────────────────────────── */
 .bill-error-banner {
   padding: 8px 12px;

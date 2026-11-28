@@ -24,3 +24,20 @@ function billActivationMarker(bill) {
   }
   return { label: 'Paused: account archived', reason, toggleDisabled: true };
 }
+
+/**
+ * What the Pause or Resume button in a bill's edit modal shows. Follows the
+ * table row's rule through billActivationMarker: Resume is disabled, with
+ * the API's sentence as the reason, while the bill's account is archived.
+ *
+ * @param {{is_active: boolean, activation_problem?: {code: string, message: string}|null}} bill
+ * @returns {{label: string, disabled: boolean, reason: string}} reason is empty when the button is enabled.
+ */
+function billModalToggleState(bill) {
+  const label = bill && bill.is_active ? 'Pause bill' : 'Resume bill';
+  const marker = billActivationMarker(bill);
+  if (marker && marker.toggleDisabled) {
+    return { label, disabled: true, reason: marker.reason };
+  }
+  return { label, disabled: false, reason: '' };
+}

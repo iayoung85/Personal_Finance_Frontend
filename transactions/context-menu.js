@@ -1103,26 +1103,31 @@ function _openInlineBillModal(billId, extraOptions) {
       transfer_label: acct.transfer_label || null,
     }));
 
+  // A save and a Pause or Resume both answer with the bill's rebuilt
+  // forecast rows, which patch the cache the same way.
+  const applyBillResult = (result) => {
+    // Granular Dexie cache update using the virtual transaction data
+    // returned by the bill CRUD endpoints.
+    const purgedIds = result.purged_virtual_ids || [];
+    const newVirtuals = result.affected_virtual_transactions || [];
+
+    purgedIds.forEach(virtualId => _removeCachedTransaction(virtualId));
+    newVirtuals.forEach(virtualTxn => _replaceCachedTransaction(virtualTxn.transaction_id, virtualTxn));
+
+    // Wipe the stored ETag so the next reload downloads the full list;
+    // until then the patched rows are what the page draws first.
+    if (window.txnDB) {
+      window.txnDB.setMeta('etag', null).catch(() => {});
+    }
+
+    renderTransactionTable();
+  };
+
   openBillModal(billId, Object.assign({
     accounts: billModalAccounts,
     categories: availableCategories,
-    onSave: (result) => {
-      // Granular Dexie cache update using the virtual transaction data
-      // returned by the bill CRUD endpoints.
-      const purgedIds = result.purged_virtual_ids || [];
-      const newVirtuals = result.affected_virtual_transactions || [];
-
-      purgedIds.forEach(virtualId => _removeCachedTransaction(virtualId));
-      newVirtuals.forEach(virtualTxn => _replaceCachedTransaction(virtualTxn.transaction_id, virtualTxn));
-
-      // Wipe the stored ETag so the next reload downloads the full list;
-      // until then the patched rows are what the page draws first.
-      if (window.txnDB) {
-        window.txnDB.setMeta('etag', null).catch(() => {});
-      }
-
-      renderTransactionTable();
-    },
+    onSave: applyBillResult,
+    onToggle: applyBillResult,
   }, extraOptions));
 }
 

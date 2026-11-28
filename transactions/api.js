@@ -273,11 +273,13 @@ async function authenticatedFetch(url, options = {}) {
       const retriedResponse = await fetch(url, { ...options, headers });
       _recordNetworkMetric(url, method, retriedResponse.status);
       noteTransactionWriteResponse(method, url, retriedResponse.status);
+      noteNavCountsAfterWrite(method, url, retriedResponse.status);
       return retriedResponse;
     }
   }
 
   noteTransactionWriteResponse(method, url, response.status);
+  noteNavCountsAfterWrite(method, url, response.status);
   return response;
 }
 
@@ -419,6 +421,9 @@ async function autoSyncAndLoadTransactions(forceNetwork = false) {
     const trendingChanged = syncData.trending_changed === true;
     const shouldFetchFromDB = !cacheValid || totalChanges > 0 || trendingChanged || forceNetwork;
     const affectedAccountIds = syncData.affected_account_ids || [];
+
+    // The nav's catch-all count moves when a sync brings or removes rows.
+    if (totalChanges > 0 || trendingChanged || forceNetwork) scheduleNavCountsRefresh();
     
     if (shouldFetchFromDB) {
       // No cache OR sync returned changes OR force requested → fetch from DB

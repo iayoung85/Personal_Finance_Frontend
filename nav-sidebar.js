@@ -356,12 +356,28 @@ function _renderNavCounts() {
 }
 
 /**
- * Read the counts once per page load. A failure shows no counts and says
+ * Whether a counts reply may replace what the nav shows. A page that hands
+ * the nav its own counts (the Categories page) keeps them, and a reply that
+ * a newer request has overtaken is stale.
+ * @param {{pageOwnsCounts: boolean, requestNumber: number, latestRequestNumber: number}} state
+ * @returns {boolean}
+ */
+function navCountsReplyUsable(state) {
+  if (state.pageOwnsCounts) return false;
+  return state.requestNumber === state.latestRequestNumber;
+}
+
+let _navCountsRequestNumber = 0;
+
+/**
+ * Read the counts from the API. A failure shows no counts and says
  * nothing: they are a pointer, not something a page needs to work. The nav
  * belongs to no page, so it makes this one call itself rather than through
  * a page's api.js, with the same session renewal those use.
  */
 async function _loadNavCounts() {
+  _navCountsRequestNumber += 1;
+  const requestNumber = _navCountsRequestNumber;
   try {
     if (window.BACKEND_URL_PROMISE) await window.BACKEND_URL_PROMISE;
     const backendUrl = window.BACKEND_URL;
@@ -378,10 +394,26 @@ async function _loadNavCounts() {
     }
     if (!response.ok) return;
     const data = await response.json();
-    if (_navCountsFromPage) return;
+    const usable = navCountsReplyUsable({
+      pageOwnsCounts: _navCountsFromPage,
+      requestNumber,
+      latestRequestNumber: _navCountsRequestNumber,
+    });
+    if (!usable) return;
     _navCounts = readNavCounts(data);
     _renderNavCounts();
   } catch (_ignored) { /* no counts this load */ }
+}
+
+/**
+ * Read the counts again, for a page whose edits can move them (the
+ * Transactions page). Does nothing on a page that hands the nav its own
+ * counts, since those are already current.
+ * @returns {Promise<void>}
+ */
+async function refreshNavCounts() {
+  if (_navCountsFromPage) return;
+  await _loadNavCounts();
 }
 
 

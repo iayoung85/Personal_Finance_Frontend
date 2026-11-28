@@ -21,6 +21,8 @@
 //   _clampDay               — date-helpers.js
 //   apiCreateBill           — bills/api.js
 //   apiUpdateBill           — bills/api.js
+//   apiToggleBill           — bills/api.js
+//   billModalToggleState    — bills/bill-status.js
 //   fetchPlaidTaxonomy      — bills/api.js
 //   createPlaidCategoryPicker, plaidPickerCodesChanged — shared/plaid-category-picker.js
 //   fetchCategoriesWithCache — shared/categories-autocomplete.js
@@ -45,6 +47,11 @@ let _billModalCategories = [];
 let _billModalHiddenCategories = [];
 let _billModalHeldCategory = '';
 let _billModalOnSave = null;
+let _billModalOnToggle = null;
+// The bill being edited as the server last said it stood, so the Pause or
+// Resume button can follow a toggle without reopening the modal.
+let _billModalBill = null;
+let _billModalToggleBusy = false;
 let _billModalEditData = null;
 let _billModalSplitRowSeq = 0;
 // Plaid's category list and the picker built over it. The list is fetched on
@@ -328,6 +335,9 @@ function _billModalEnsureDOM() {
       </div>
 
       <div class="modal-actions">
+        <span id="bill-modal-toggle-wrap" class="bill-modal-toggle-wrap" style="display: none;">
+          <button type="button" class="secondary" id="bill-modal-toggle-btn"></button>
+        </span>
         <button class="secondary" id="bill-modal-cancel-btn">Cancel</button>
         <button id="bill-submit-btn">Create Bill</button>
       </div>
@@ -338,6 +348,7 @@ function _billModalEnsureDOM() {
   // Wire static event listeners once
   document.getElementById('bill-modal-close-btn').addEventListener('click', closeBillModal);
   document.getElementById('bill-modal-cancel-btn').addEventListener('click', closeBillModal);
+  document.getElementById('bill-modal-toggle-btn').addEventListener('click', _billModalToggleActive);
   document.getElementById('bill-submit-btn').addEventListener('click', _billModalSave);
   document.getElementById('bill-frequency').addEventListener('change', _billModalOnFrequencyChange);
   document.getElementById('bill-end-type').addEventListener('change', _billModalOnEndTypeChange);
@@ -405,6 +416,9 @@ function _billModalEnsureDOM() {
  *   categories {Array}    Category strings. Fetched automatically if omitted.
  *   onSave     {function(result)} Called after successful create/update with
  *              the API response (includes purged_virtual_ids, affected_virtual_transactions).
+ *   onToggle   {function(result)} Called after the modal's Pause or Resume
+ *              button succeeds, with the API response, so the page can
+ *              apply it the way its own toggle does. The modal stays open.
  */
 async function openBillModal(billId, options = {}) {
   _billModalEnsureDOM();
@@ -412,6 +426,9 @@ async function openBillModal(billId, options = {}) {
   _billModalEditingId = billId || null;
   _billModalAccounts = options.accounts || [];
   _billModalOnSave = options.onSave || null;
+  _billModalOnToggle = options.onToggle || null;
+  _billModalBill = _billModalEditingId && options.bill ? options.bill : null;
+  _billModalToggleBusy = false;
   _billModalEditData = null;
 
   // Fetch categories if not provided
@@ -445,6 +462,7 @@ async function openBillModal(billId, options = {}) {
   // Reset error banner
   document.getElementById('bill-error-banner').style.display = 'none';
   _billModalSetMatchHelpOpen(false);
+  _billModalRenderToggleButton();
 
   // Populate account dropdown
   _billModalPopulateAccountDropdown();
@@ -498,7 +516,62 @@ function closeBillModal() {
   if (overlay) overlay.classList.add('hidden');
   _billModalEditingId = null;
   _billModalOnSave = null;
+  _billModalOnToggle = null;
+  _billModalBill = null;
   _billModalEditData = null;
+}
+
+// ── Pause / Resume ───────────────────────────────────────────
+
+/** Show, label and enable the Pause or Resume button; hidden on a new bill. */
+function _billModalRenderToggleButton() {
+  const wrap = document.getElementById('bill-modal-toggle-wrap');
+  const button = document.getElementById('bill-modal-toggle-btn');
+  if (!_billModalBill) {
+    wrap.style.display = 'none';
+    return;
+  }
+  const state = billModalToggleState(_billModalBill);
+  button.textContent = state.label;
+  button.disabled = state.disabled || _billModalToggleBusy;
+  // A disabled button shows no tooltip of its own, so the wrapper carries it.
+  wrap.title = state.reason;
+  if (state.reason) {
+    button.setAttribute('aria-label', `${state.label}: ${state.reason}`);
+  } else {
+    button.removeAttribute('aria-label');
+  }
+  wrap.style.display = '';
+}
+
+/**
+ * Pause or resume the bill being edited. Leaves the form and the modal as
+ * they are, so unsaved edits survive and the account can still be changed.
+ */
+async function _billModalToggleActive() {
+  if (!_billModalEditingId || !_billModalBill || _billModalToggleBusy) return;
+  const billId = _billModalEditingId;
+  const onToggle = _billModalOnToggle;
+  document.getElementById('bill-error-banner').style.display = 'none';
+
+  _billModalToggleBusy = true;
+  _billModalRenderToggleButton();
+  try {
+    const result = await apiToggleBill(billId);
+    // The user may have closed the modal while the request ran.
+    if (_billModalEditingId === billId && _billModalBill) {
+      _billModalBill = Object.assign({}, _billModalBill, {
+        is_active: result.is_active,
+        activation_problem: result.activation_problem || null,
+      });
+    }
+    if (onToggle) onToggle(result);
+  } catch (toggleError) {
+    if (_billModalEditingId === billId) _bmShowError(toggleError.message);
+  } finally {
+    _billModalToggleBusy = false;
+    if (_billModalEditingId === billId) _billModalRenderToggleButton();
+  }
 }
 
 // ── Prefill (create from transaction) ────────────────────────

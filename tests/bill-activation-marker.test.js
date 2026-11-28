@@ -7,11 +7,11 @@ const vm = require('node:vm');
 const box = { module: { exports: {} } };
 vm.runInNewContext(
   `${fs.readFileSync(path.join(__dirname, '..', 'bills/bill-status.js'), 'utf8')}\n`
-    + 'module.exports = { billActivationMarker };',
+    + 'module.exports = { billActivationMarker, billModalToggleState };',
   box,
   { filename: 'bill-status.js' },
 );
-const { billActivationMarker } = box.module.exports;
+const { billActivationMarker, billModalToggleState } = box.module.exports;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const problem = {
@@ -40,4 +40,21 @@ test('a bill still on keeps its Pause button but carries the reason', () => {
     reason: problem.message,
     toggleDisabled: false,
   });
+});
+
+test('the modal offers Pause on a bill that is on, and Resume on one that is paused', () => {
+  assert.deepEqual(plain(billModalToggleState({ is_active: true, activation_problem: null })),
+    { label: 'Pause bill', disabled: false, reason: '' });
+  assert.deepEqual(plain(billModalToggleState({ is_active: false })),
+    { label: 'Resume bill', disabled: false, reason: '' });
+});
+
+test('the modal shows Resume disabled with the API sentence while the account is archived', () => {
+  assert.deepEqual(plain(billModalToggleState({ is_active: false, activation_problem: problem })),
+    { label: 'Resume bill', disabled: true, reason: problem.message });
+});
+
+test('a bill still on keeps an enabled Pause in the modal even with an activation problem', () => {
+  assert.deepEqual(plain(billModalToggleState({ is_active: true, activation_problem: problem })),
+    { label: 'Pause bill', disabled: false, reason: '' });
 });

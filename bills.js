@@ -337,7 +337,7 @@ function _getFilteredBills() {
       const memoMatch = (bill.memo || '').toLowerCase().includes(searchTerm);
       if (!descMatch && !memoMatch) return false;
     }
-    if (accountFilter && bill.account_id !== accountFilter) return false;
+    if (!billMatchesAccountFilter(bill, accountFilter)) return false;
     if (frequencyFilter && bill.frequency !== frequencyFilter) return false;
     if (statusFilter === 'active' && !bill.is_active) return false;
     if (statusFilter === 'paused' && bill.is_active) return false;
@@ -444,9 +444,7 @@ function _populateAccountFilter() {
   if (!select) return;
   const currentValue = select.value;
   select.innerHTML = '<option value="">All Accounts</option>';
-  const accountIdsWithBills = new Set(allBills.map(bill => bill.account_id));
-  allAccounts
-    .filter(account => accountIdsWithBills.has(account.account_id))
+  accountsUsedByBills(allAccounts, allBills)
     .forEach(account => {
       const option = document.createElement('option');
       option.value = account.account_id;
@@ -829,6 +827,17 @@ window.openBillModal = function(billId, extraOptions) {
         result.affected_virtual_transactions
       );
       reloadBills();
+    },
+    onToggle: async (result) => {
+      _updateTransactionCacheForBill(result.purged_virtual_ids, result.affected_virtual_transactions);
+      showStatus('Bill updated', 'success');
+      try {
+        await reloadBills();
+      } catch (reloadError) {
+        showStatus(`Failed to refresh bills: ${reloadError.message}`, 'error');
+        return;
+      }
+      setTimeout(clearStatus, 2000);
     },
   }, extraOptions || {}));
 };

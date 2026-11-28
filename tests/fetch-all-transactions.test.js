@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['api.js', 'revalidation.js']
-  .map((file) => fs.readFileSync(path.join(__dirname, '..', 'transactions', file), 'utf8'))
+const source = ['shared/trailing-debounce.js', 'transactions/api.js', 'transactions/revalidation.js', 'transactions/nav-counts-refresh.js']
+  .map((file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'))
   .join('\n');
 
 const CACHED_ROWS = [{ transaction_id: 'old-1' }, { transaction_id: 'old-2' }];

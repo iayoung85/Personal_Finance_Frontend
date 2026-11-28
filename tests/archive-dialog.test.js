@@ -53,7 +53,7 @@ test('archiving a manual account says it is not in your books and its data is ke
   assert.equal(model.title, 'Archive Account');
   assert.equal(model.subtitle, 'Wealthfront Cash · Wealthfront');
   assert.equal(model.confirmLabel, 'Archive');
-  assert.equal(model.meaning, 'This account and its transactions are not part of your books. Its data is kept, out of sight.');
+  assert.equal(model.meaning, 'By archiving this account, you are saying that it and its transactions are not part of your books. Its data is kept, out of sight.');
   assert.equal(model.refusal, null);
   assert.equal(sectionLines(model, 'new-rows'), null);
 });
@@ -87,7 +87,7 @@ test('an account with no rows and no balance says nothing leaves', () => {
 
 test('a connected account keeps syncing, says the fee continues, and says new rows wait unreviewed', () => {
   const model = buildArchiveDialogModel(accountPreview({ plaid_connected: true, connection_status: 'linked' }), ARCHIVE_SCOPE_ACCOUNT);
-  assert.match(model.meaning, /^This account and its transactions are not part of your books\. It stays connected and keeps syncing out of sight/);
+  assert.match(model.meaning, /^By archiving this account, you are saying that it and its transactions are not part of your books\. It stays connected and keeps syncing out of sight/);
   assert.match(model.meaning, /monthly Plaid fee continues/);
   assert.deepEqual(plain(sectionLines(model, 'new-rows')), [
     'New transactions that sync into it wait unreviewed and out of sight, in case you unarchive it.',
@@ -226,7 +226,7 @@ test('archiving a bank puts its totals on top and groups the same lines by accou
   assert.equal(model.title, 'Archive Bank');
   assert.equal(model.subtitle, 'Partner Chase');
   assert.equal(model.meaning,
-    'This bank and its transactions are not part of your books. It stays connected and keeps syncing out of sight, '
+    'By archiving this bank, you are saying that it and its transactions are not part of your books. It stays connected and keeps syncing out of sight, '
     + 'so its monthly Plaid fee continues. To stop the sync and the fee, disconnect it first.');
   assert.match(sectionLines(model, 'rows')[0], /^300 transactions, dated Mar 1, 2023 to Nov 20, 2026, leave/);
   assert.match(sectionLines(model, 'net-worth')[0], /^Its accounts' balance of \$1,500\.00 leaves your net worth today/);
@@ -252,7 +252,7 @@ test('a bank still takes one tick per account of yours that loses links', () => 
 
 test('a bank that is not connected says its data is kept and says nothing of new rows', () => {
   const model = buildArchiveDialogModel(bankPreview({ plaid_connected: false, connection_status: 'manual' }), ARCHIVE_SCOPE_BANK);
-  assert.equal(model.meaning, 'This bank and its transactions are not part of your books. Its data is kept, out of sight.');
+  assert.equal(model.meaning, 'By archiving this bank, you are saying that it and its transactions are not part of your books. Its data is kept, out of sight.');
   assert.equal(sectionLines(model, 'new-rows'), null);
 });
 

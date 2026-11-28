@@ -85,16 +85,20 @@ const ARCHIVE_DIALOG_WORDING = {
     confirmKind: 'warn',
 
     meaning(scope, preview) {
-      const subject = scope === ARCHIVE_SCOPE_BANK ? 'This bank' : 'This account';
+      // The first sentence states what the user is declaring by confirming,
+      // so the rest of the dialog reads as its consequences.
+      const subject = scope === ARCHIVE_SCOPE_BANK ? 'this bank' : 'this account';
+      const declaration = `By archiving ${subject}, you are saying that it and its transactions `
+        + 'are not part of your books.';
       if (!preview.plaid_connected) {
-        return `${subject} and its transactions are not part of your books. Its data is kept, out of sight.`;
+        return `${declaration} Its data is kept, out of sight.`;
       }
       if (scope === ARCHIVE_SCOPE_BANK) {
-        return 'This bank and its transactions are not part of your books. It stays connected and keeps '
+        return `${declaration} It stays connected and keeps `
           + 'syncing out of sight, so its monthly Plaid fee continues. To stop the sync and the fee, '
           + 'disconnect it first.';
       }
-      return 'This account and its transactions are not part of your books. It stays connected and keeps '
+      return `${declaration} It stays connected and keeps `
         + "syncing out of sight, so its bank's monthly Plaid fee continues. To stop the sync, stop sharing "
         + 'this account with the app at the bank, or disconnect the bank.';
     },
