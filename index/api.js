@@ -89,10 +89,15 @@ const IndexApi = (() => {
     return response.json();
   }
 
-  /** Fetch non-archived banks from the accounts module. */
-  async function fetchBanks() {
+  /**
+   * Fetch banks from the accounts module.
+   * @param {{includeArchived?: boolean}} [options] includeArchived adds archived
+   *   banks, and the archived accounts of every bank.
+   */
+  async function fetchBanks({ includeArchived = false } = {}) {
+    const query = includeArchived ? '?include_archived=true' : '';
     const response = await authenticatedFetch(
-      `${BACKEND_URL}/api/accounts/banks`,
+      `${BACKEND_URL}/api/accounts/banks${query}`,
       { method: 'GET' }
     );
     if (!response.ok) {
@@ -121,9 +126,16 @@ const IndexApi = (() => {
    * Fetch banks and Plaid items in parallel then merge Plaid metadata onto
    * each bank by plaid_item_id. Returns an enriched banks array with
    * billed_products and plaid_item_status added to linked banks.
+   *
+   * Archived banks and accounts are included, because a connected archived
+   * bank still needs its connection looked after. The caller splits them
+   * out with dashboardBankGroups before anything else reads the list.
    */
   async function fetchDashboardBanks() {
-    const [banks, plaidItems] = await Promise.all([fetchBanks(), fetchPlaidItems()]);
+    const [banks, plaidItems] = await Promise.all([
+      fetchBanks({ includeArchived: true }),
+      fetchPlaidItems(),
+    ]);
 
     // Build a lookup: plaid_item_id → item summary
     const itemsByPlaidId = {};
@@ -203,10 +215,10 @@ const IndexApi = (() => {
   }
 
   /**
-   * Disconnect / convert / archive / delete a bank.
+   * Disconnect a bank: convert it to manual (data kept) or delete it.
    * @param {string} bankId - The bank_id to act on.
-   * @param {string} mode - 'convert' | 'archive' | 'delete'.
-   * @param {string|null} itemId - Optional plaid_item_id (for convert/archive of linked banks).
+   * @param {string} mode - 'convert' | 'delete'.
+   * @param {string|null} itemId - Optional plaid_item_id (for convert of linked banks).
    */
   async function removeBank(bankId, mode = 'convert', itemId = null) {
     const body = { bank_id: bankId, mode };
@@ -239,9 +251,14 @@ const IndexApi = (() => {
         body: JSON.stringify({ matches, orphaned_account_ids: orphanedAccountIds }),
       },
     );
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.error || 'Failed to confirm account matching');
+      // Why: a refusal carries a reason and names beside its sentence, and
+      // the matching modal shows them in place.
+      const confirmError = new Error(data.error || 'Failed to confirm account matching');
+      confirmError.status = response.status;
+      confirmError.refusal = response.status === 400 ? data : null;
+      throw confirmError;
     }
     return data;
   }

@@ -1,37 +1,65 @@
 /**
  * Render the connected banks list on the dashboard.
- * Shows institution name, account count, sync status badges, quick actions.
- * Handles the three disconnect flows: convert, archive, hard-delete.
+ * Shows institution name, account count, sync status badges, quick actions,
+ * and, under the user's own banks, an Archived group of connected archived
+ * banks: one quiet line each, so a paid connection stays visible and can be
+ * repaired or disconnected.
+ * Handles the two disconnect flows: convert (keep the data) and hard-delete.
  */
 
 const IndexConnectionsList = (() => {
   // Polling state for pending banks (auto-refresh while waiting for Plaid)
   let _pendingPollId = null;
   const PENDING_POLL_INTERVAL = 30 * 1000; // 30s
-  const ACCOUNT_MATCHING_DRAFT_KEY = 'index_account_matching_draft';
 
-  /** Fetch banks from backend and render the list. */
-  async function loadBanks() {
+  // Every account the last banks response named, archived ones included.
+  // Only the matching modal reads it, to show each candidate as it is now.
+  let _accountStatesById = {};
+
+  // Banks whose Finish matching found no question in this browser; their
+  // line offers Skip matching until the match is no longer pending.
+  const _lostQuestionBankIds = new Set();
+
+  let _listActionsBound = false;
+
+  /**
+   * Fetch banks from backend and render the list.
+   * @param {{requestedBankId?: string, canceledRefresh?: {bankId: string, wasPendingBefore: boolean}}} [options]
+   *   requestedBankId: Finish matching was pressed for this bank; its
+   *   question is opened from this load's fresh state. canceledRefresh: the
+   *   user closed Plaid Link during a Refresh of this bank.
+   */
+  async function loadBanks({ requestedBankId = null, canceledRefresh = null } = {}) {
     const listElement = document.getElementById('connections-list');
     if (!listElement) return;
 
+    _bindListActions(listElement);
     listElement.innerHTML = 'Loading connected banks...';
 
     try {
-      const banks = await IndexApi.fetchDashboardBanks();
-      IndexState.setBanksCache(banks);
-      _renderConnectionAlerts(banks);
+      const responseBanks = await IndexApi.fetchDashboardBanks();
+      const { ownBanks, archivedConnections } = dashboardBankGroups(responseBanks);
+      _accountStatesById = bankAccountStates(responseBanks);
+      IndexState.setBanksCache(ownBanks);
+      IndexState.setArchivedConnections(archivedConnections);
 
-      // Restore unfinished account matching — try localStorage draft first,
-      // then fall back to re-deriving from backend if any bank has matching_pending.
-      _restorePendingAccountMatchingDraft(banks);
-      _checkForPendingAccountMatching(banks);
+      const listedBanks = ownBanks.concat(archivedConnections);
+      IndexState.setDeferredMatchingBanks(
+        pruneDeferredMatching(IndexState.getDeferredMatchingBanks(), listedBanks),
+      );
+      IndexState.setMatchingDrafts(pruneMatchingDrafts(IndexState.getMatchingDrafts(), listedBanks));
+      Array.from(_lostQuestionBankIds).forEach(bankId => {
+        const stillPending = listedBanks.some(bank => bank.bank_id === bankId && bank.matching_pending);
+        if (!stillPending) _lostQuestionBankIds.delete(bankId);
+      });
+
+      _renderConnectionAlerts(listedBanks);
 
       // Clear timestamps for banks that are no longer pending, and
       // decide whether to start/stop the pending poll based on current state.
       try {
         let hasPending = false;
-        banks.forEach(bank => {
+        listedBanks.forEach(bank => {
           const itemId = bank.plaid_item_id || bank.item_id || null;
           if (!itemId) return;
           if (bank.connection_status === 'pending_initial_sync') {
@@ -50,23 +78,44 @@ const IndexConnectionsList = (() => {
         console.warn('Error clearing pending timestamps', err);
       }
 
-      if (!banks.length) {
-        _clearPendingAccountMatchingDraft();
-        listElement.innerHTML = '<p class="banks-empty-state">No connected banks yet. Click "Connect New Bank" to get started.</p>';
-        return;
-      }
-
-      const visibleBanks = banks.filter(bank => !_isEmptyManualBank(bank));
-
-      if (!visibleBanks.length) {
-        listElement.innerHTML = '<p class="banks-empty-state">No visible banks. All banks have only hidden or archived accounts.</p>';
-        return;
-      }
-
-      listElement.innerHTML = _renderBankList(visibleBanks);
+      _renderBanksFromState();
+      _checkForPendingAccountMatching(listedBanks, requestedBankId, canceledRefresh);
     } catch (loadError) {
-      listElement.innerHTML = `<p class="banks-error">Error loading connected banks: ${loadError.message}</p>`;
+      listElement.innerHTML = `<p class="banks-error">Error loading connected banks: ${escapeHtmlText(loadError.message)}</p>`;
     }
+  }
+
+  /** Draw the list from the banks the last load stored, without a request. */
+  function _renderBanksFromState() {
+    const listElement = document.getElementById('connections-list');
+    if (!listElement) return;
+
+    const ownBanks = IndexState.getBanksCache() || [];
+    const archivedConnections = IndexState.getArchivedConnections() || [];
+    const archivedGroupHtml = archivedConnectionsHtml(archivedConnections.map(bank => ({
+      bank,
+      statusHtml: _renderConnectionStatusIndicator(bank.connection_status),
+      buttonsHtml: _bankButtonsHtml(bank, { archived: true }),
+      questionLost: _lostQuestionBankIds.has(bank.bank_id),
+    })));
+
+    if (!ownBanks.length) {
+      const emptyText = archivedConnections.length
+        ? 'No banks of your own yet. Click "Connect New Bank" to get started.'
+        : 'No connected banks yet. Click "Connect New Bank" to get started.';
+      listElement.innerHTML = `<p class="banks-empty-state">${emptyText}</p>${archivedGroupHtml}`;
+      return;
+    }
+
+    const visibleBanks = ownBanks.filter(bank => !_isEmptyManualBank(bank));
+
+    if (!visibleBanks.length) {
+      listElement.innerHTML = '<p class="banks-empty-state">No visible banks. All banks have only hidden or archived accounts.</p>'
+        + archivedGroupHtml;
+      return;
+    }
+
+    listElement.innerHTML = _renderBankList(visibleBanks) + archivedGroupHtml;
   }
 
   /** Show a manual load button in place of the bank list, without calling the API. */
@@ -94,6 +143,72 @@ const IndexConnectionsList = (() => {
     _pendingPollId = null;
   }
 
+  /** A dashboard message. Bank names are user text, so it is escaped. */
+  function _say(message, type) {
+    IndexUtils.showMessage('dashboard-message', escapeHtmlText(message), type);
+  }
+
+  // ── Line actions ───────────────────────────────────────
+
+  /**
+   * One click listener runs every button on every line. A button carries
+   * only its action and its bank's id; the bank's name and connection come
+   * from the banks the page loaded.
+   */
+  function _bindListActions(listElement) {
+    if (_listActionsBound) return;
+    _listActionsBound = true;
+    listElement.addEventListener('click', event => {
+      const button = event.target.closest('[data-bank-action]');
+      if (!button || !listElement.contains(button)) return;
+      _runBankAction(button.dataset.bankAction, button.dataset.bankId);
+    });
+  }
+
+  function _runBankAction(action, bankId) {
+    const bank = IndexState.findListedBank(bankId);
+    if (!bank) return;
+    const bankName = bankDisplayName(bank);
+    const itemId = bank.plaid_item_id || '';
+
+    switch (action) {
+      case 'finish-matching':
+        finishMatching(bank.bank_id);
+        break;
+      case 'skip-lost-matching':
+        _skipLostMatching(bank.bank_id, bankName);
+        break;
+      case 'retry-relink':
+        handleRetryRelink(bank.bank_id, bankName);
+        break;
+      case 'retry-initial-sync':
+        handleRetryInitialSync(bank.bank_id, bankName);
+        break;
+      case 'refresh':
+        handleRefresh(itemId, bankName, bank.plaid_item_status || '');
+        break;
+      case 'activate-transactions':
+        handleActivateTransactions(bank.bank_id, bankName);
+        break;
+      case 'activate-investments':
+        handleActivateInvestments(bank.bank_id, bankName, itemId);
+        break;
+      case 'relink':
+        // Banks without an institution_id go through the institution picker first.
+        if (bank.institution_id) {
+          startRelink(bank.bank_id, bankName);
+        } else {
+          showInstitutionPicker(bank.bank_id, bankName);
+        }
+        break;
+      case 'disconnect':
+        handleDisconnect(bank.bank_id, bankName, bank.connection_status, itemId);
+        break;
+      default:
+        break;
+    }
+  }
+
   // ── Rendering helpers ──────────────────────────────────
 
   /**
@@ -116,32 +231,29 @@ const IndexConnectionsList = (() => {
   }
 
   function _renderBankCard(bank) {
-    const displayName = bank.custom_name || bank.bank_name || 'Unknown Bank';
-    const accountCount = bank.account_count || 0;
-    const accountLabel = accountCount === 1 ? '1 account' : `${accountCount} accounts`;
     const isLinked = bank.connection_status === 'linked';
-    const isConverted = bank.connection_status === 'converted';
+    return ownBankCardHtml(bank, {
+      statusHtml: _renderConnectionStatusIndicator(bank.connection_status),
+      syncBadgesHtml: isLinked ? _renderSyncBadges(bank.billed_products || []) : '',
+      countBreakdownHtml: _renderAccountCountBreakdown(bank),
+      buttonsHtml: _bankButtonsHtml(bank, { archived: false }),
+      questionLost: _lostQuestionBankIds.has(bank.bank_id),
+    });
+  }
 
-    const statusIndicator = _renderConnectionStatusIndicator(bank.connection_status);
-    const syncBadges = isLinked ? _renderSyncBadges(bank.billed_products || []) : '';
-    const actionButtons = _renderActionButtons(bank);
-    const countBreakdown = _renderAccountCountBreakdown(bank);
-
-    return `
-      <li class="bank-card" data-bank-id="${bank.bank_id}">
-        <div class="bank-card-left">
-          <span class="bank-icon">🏦</span>
-          <div class="bank-info">
-            <span class="bank-name">${displayName}</span>
-            <span class="bank-meta">${accountLabel} ${statusIndicator}</span>
-            ${countBreakdown}
-            ${syncBadges}
-          </div>
-        </div>
-        <div class="bank-card-actions">
-          ${actionButtons}
-        </div>
-      </li>`;
+  /**
+   * A line's buttons. Retry Sync waits until a relink or initial sync has
+   * been pending for 5 minutes, to avoid confusion while Plaid works; with
+   * no stored start time it is offered, and the backend enforces its own
+   * timing.
+   */
+  function _bankButtonsHtml(bank, { archived }) {
+    const FIVE_MIN = 5 * 60 * 1000;
+    const pendingItemId = bank.plaid_item_id || bank.item_id || null;
+    const timestampAction = bank.connection_status === 'relink_pending' ? 'relink' : 'initial_sync';
+    const pendingSince = pendingItemId ? IndexState.getActionTimestamp(pendingItemId, timestampAction) : null;
+    const canRetry = pendingSince ? (Date.now() - pendingSince >= FIVE_MIN) : true;
+    return bankButtonsHtml(bank, bankLineButtons(bank, { archived, canRetry }));
   }
 
   /**
@@ -203,137 +315,7 @@ const IndexConnectionsList = (() => {
     return `<div class="sync-badges">${badges.join(' ')}</div>`;
   }
 
-  function _renderActionButtons(bank) {
-    const isLinked = bank.connection_status === 'linked';
-    // don't allow button rendering unless the relink attempt or initial sync has been pending 
-    // for at least 5 minutes, to avoid confusion while waiting for Plaid
-    const isRelinkPending = bank.connection_status === 'relink_pending';
-    const isInitialSyncPending = bank.connection_status === 'pending_initial_sync';
-    const isConverted = bank.connection_status === 'converted';
-    const isManual = bank.connection_status === 'manual';
-    const hasInstitution = !!bank.institution_id;
-    const bankIdAttr = bank.bank_id.replace(/'/g, "\\'");
-    const nameAttr = (bank.custom_name || bank.bank_name || 'Unknown Bank').replace(/'/g, "\\'");
-    const itemIdAttr = (bank.plaid_item_id || '').replace(/'/g, "\\'");
-    const itemStatusAttr = (bank.plaid_item_status || '').replace(/'/g, "\\'");
-
-    const buttons = [];
-
-    if (isRelinkPending) {
-      // Only show the retry button once the relink has been pending for at least 5 minutes.
-      const FIVE_MIN = 5 * 60 * 1000;
-      const pendingItemId = bank.plaid_item_id || bank.item_id || null;
-      const pendingSince = pendingItemId ? IndexState.getActionTimestamp(pendingItemId, 'relink') : null;
-      // If there's no stored timestamp, fall back to showing the Retry button
-      // (backend will still enforce any server-side timing rules).
-      const canRetry = pendingSince ? (Date.now() - pendingSince >= FIVE_MIN) : true;
-
-      buttons.push(
-        `<span class="bank-btn-info" title="Waiting for Plaid to deliver complete transaction history">` +
-        `⏳ Awaiting history from Plaid...</span>`
-      );
-      if (canRetry) {
-        buttons.push(
-          `<button class="bank-btn bank-btn-retry" title="Retry syncing if relink appears stuck" ` +
-          `onclick="IndexConnectionsList.handleRetryRelink('${bankIdAttr}', '${nameAttr}')">` +
-          `🔄 Retry Sync</button>`
-        );
-      }
-    } else if (isInitialSyncPending) {
-      // Only show the retry button once the initial sync has been pending for at least 5 minutes.
-      const FIVE_MIN = 5 * 60 * 1000;
-      const pendingItemId = bank.plaid_item_id || bank.item_id || null;
-      const pendingSince = pendingItemId ? IndexState.getActionTimestamp(pendingItemId, 'initial_sync') : null;
-      // If there's no stored timestamp, fall back to showing the Retry button
-      // (backend will still enforce any server-side timing rules).
-      const canRetry = pendingSince ? (Date.now() - pendingSince >= FIVE_MIN) : true;
-
-      buttons.push(
-        `<span class="bank-btn-info" title="Initial sync in progress, bank will be linked once complete">` +
-        `⏳ Initial sync in progress... may take up to 5 minutes</span>`
-      );
-      if (canRetry) {
-        buttons.push(
-          `<button class="bank-btn bank-btn-retry" title="Retry initial sync if it takes longer than 5 minutes" ` +
-          `onclick="IndexConnectionsList.handleRetryInitialSync('${bankIdAttr}', '${nameAttr}')">` +
-          `🔄 Retry Sync</button>`
-        );
-      }
-
-    } else if (isLinked) {
-      // Refresh: behavior depends on plaid_item_status
-      // Broken statuses need update-mode link session; healthy ones just refresh
-      const isBroken = ['error', 'needs_update', 'permission_revoked'].includes(bank.plaid_item_status);
-      const refreshTitle = isBroken
-        ? 'Fix broken connection (re-authenticate with your bank)'
-        : 'Refresh bank connection';
-      const refreshLabel = isBroken ? '🔧 Fix Connection' : '🔄 Refresh';
-
-      buttons.push(
-        `<button class="bank-btn bank-btn-refresh" title="${refreshTitle}" ` +
-        `onclick="IndexConnectionsList.handleRefresh('${itemIdAttr}', '${nameAttr}', '${itemStatusAttr}')">` +
-        `${refreshLabel}</button>`
-      );
-      // Activate buttons for linked banks missing a product
-      const billedProducts = bank.billed_products || [];
-      const availableProducts = bank.available_products || [];
-      const hasTransactions = billedProducts.includes('transactions');
-      const hasInvestments = billedProducts.includes('investments');
-
-      // Transaction activation needs depository/credit accounts already linked;
-      // investment-only connections have nothing to sync transactions for.
-      const accounts = bank.accounts || [];
-      const hasTransactionEligibleAccounts = accounts.some(
-        account => account.account_category === 'depository' || account.account_category === 'credit'
-      );
-
-      if (!hasTransactions && hasTransactionEligibleAccounts && availableProducts.includes('transactions')) {
-        buttons.push(
-          `<button class="bank-btn bank-btn-activate" title="Activate the transactions product for this bank (Plaid billing applies)" ` +
-          `onclick="IndexConnectionsList.handleActivateTransactions('${bankIdAttr}', '${nameAttr}')">`  +
-          `📊 Activate Transactions</button>`
-        );
-      }
-      // Only offer investment activation when the bank has investment accounts
-      const hasInvestmentAccounts = accounts.some(
-        account => (account.account_category || '').toLowerCase() === 'investment'
-      );
-      if (!hasInvestments && hasInvestmentAccounts && availableProducts.includes('investments')) {
-        buttons.push(
-          `<button class="bank-btn bank-btn-activate" title="Activate the investments product for this bank (Plaid billing applies)" ` +
-          `onclick="IndexConnectionsList.handleActivateInvestments('${bankIdAttr}', '${nameAttr}', '${itemIdAttr}')">`  +
-          `📈 Activate Investments</button>`
-        );
-      }    } else if (isConverted || isManual) {
-      // Any converted or manual bank can be (re-)linked via Plaid.
-      // Banks without an institution_id go through the institution picker first.
-      const linkLabel = isConverted ? '🔗 Relink' : '🔗 Link to Plaid';
-      const linkTitle = isConverted
-        ? 'Reconnect to Plaid'
-        : 'Connect this bank to Plaid for automatic syncing';
-
-      const onClickHandler = hasInstitution
-        ? `IndexConnectionsList.startRelink('${bankIdAttr}', '${nameAttr}')`
-        : `IndexConnectionsList.showInstitutionPicker('${bankIdAttr}', '${nameAttr}')`;
-
-      buttons.push(
-        `<button class="bank-btn bank-btn-relink" title="${linkTitle}" ` +
-        `onclick="${onClickHandler}">` +
-        `${linkLabel}</button>`
-      );
-    }
-
-    // Disconnect is always available (opens a choice dialog)
-    buttons.push(
-      `<button class="bank-btn bank-btn-disconnect" title="Disconnect options" ` +
-      `onclick="IndexConnectionsList.handleDisconnect('${bankIdAttr}', '${nameAttr}', '${bank.connection_status}', '${itemIdAttr}')">` +
-      `Disconnect</button>`
-    );
-
-    return buttons.join('');
-  }
-
-  // ── Action handlers (called from onclick in rendered HTML) ─
+  // ── Action handlers (run by the list's click listener) ─
 
   /**
    * Refresh a linked bank:
@@ -347,9 +329,13 @@ const IndexConnectionsList = (() => {
    */
   async function handleRefresh(itemId, bankName, itemStatus) {
     if (!IndexState.getAuthToken()) {
-      IndexUtils.showMessage('dashboard-message', 'Please login first', 'error');
+      _say('Please login first', 'error');
       return;
     }
+
+    const bankBefore = IndexState.getBanksCache().concat(IndexState.getArchivedConnections())
+      .find(bank => bank.plaid_item_id === itemId) || null;
+    const wasPendingBefore = Boolean(bankBefore && bankBefore.matching_pending);
 
     try {
       // Update mode: pass itemId so backend generates an update-mode link token
@@ -366,37 +352,40 @@ const IndexConnectionsList = (() => {
               // newly added Plaid accounts (cross-bank matching for update mode)
               const pendingMatching = refreshResult.data?.pending_account_matching;
               const targetBankId = refreshResult.data?.bank_id;
-              const targetBankName = refreshResult.data?.bank_name || bankName;
 
               if (pendingMatching && pendingMatching.needed && targetBankId) {
-                IndexUtils.showMessage(
-                  'dashboard-message',
-                  `✓ ${bankName} refreshed! We found existing accounts that may match — please review.`,
+                _say(`✓ ${bankName} refreshed! We found existing accounts that may match — please review.`,
                   'success',
                 );
-                _showAccountMatchingModal(targetBankId, targetBankName, pendingMatching);
+                // Shown by the load below, once every account's archive flag is fresh.
+                _queueFreshMatching(targetBankId, bankName, pendingMatching);
               } else {
                 const newCount = refreshResult.data?.new_accounts_count || 0;
                 const countMsg = newCount > 0 ? ` (${newCount} new account${newCount > 1 ? 's' : ''} added)` : '';
-                IndexUtils.showMessage('dashboard-message', `✓ ${bankName} refreshed successfully!${countMsg}`, 'success');
+                _say(`✓ ${bankName} refreshed successfully!${countMsg}`, 'success');
               }
             } else {
-              IndexUtils.showMessage('dashboard-message', `✓ ${bankName} refreshed, but failed to sync accounts`, 'success');
+              _say(`✓ ${bankName} refreshed, but failed to sync accounts`, 'success');
             }
             loadBanks();
           } catch (refreshError) {
-            IndexUtils.showMessage('dashboard-message', 'Error: ' + refreshError.message, 'error');
+            _say('Error: ' + refreshError.message, 'error');
           }
         },
         onExit: (exitError) => {
           if (exitError != null) {
-            IndexUtils.showMessage('dashboard-message', 'Refresh canceled or failed', 'error');
+            _say('Refresh canceled or failed', 'error');
+          }
+          // Why: asking for the link token may have flagged the bank as
+          // matching, and with Link closed no refresh will clear it.
+          if (bankBefore) {
+            loadBanks({ canceledRefresh: { bankId: bankBefore.bank_id, wasPendingBefore } });
           }
         },
       });
       handler.open();
     } catch (linkError) {
-      IndexUtils.showMessage('dashboard-message', 'Error: ' + linkError.message, 'error');
+      _say('Error: ' + linkError.message, 'error');
     }
   }
 
@@ -407,8 +396,7 @@ const IndexConnectionsList = (() => {
    * Returns 'investments_only', null (transactions default), or 'ask' if ambiguous.
    */
   function _resolveRelinkMode(bankId) {
-    const banks = IndexState.getBanksCache() || [];
-    const bank = banks.find(b => b.bank_id === bankId);
+    const bank = IndexState.findListedBank(bankId);
     const accounts = bank?.accounts || [];
 
     if (accounts.length === 0) return 'ask';
@@ -488,7 +476,7 @@ const IndexConnectionsList = (() => {
    */
   async function handleRelink(bankId, bankName, institutionId = null, mode = null) {
     if (!IndexState.getAuthToken()) {
-      IndexUtils.showMessage('dashboard-message', 'Please login first', 'error');
+      _say('Please login first', 'error');
       return;
     }
 
@@ -526,36 +514,33 @@ const IndexConnectionsList = (() => {
               const statusMsg = exchangeResult.connection_status === 'relink_pending'
                 ? ' Waiting for Plaid to deliver transaction history.'
                 : '';
-              IndexUtils.showMessage(
-                'dashboard-message',
-                `✓ ${bankName} linked! We found accounts that need your input.${statusMsg}`,
+              _say(`✓ ${bankName} linked! We found accounts that need your input.${statusMsg}`,
                 'success',
               );
-              _showAccountMatchingModal(bankId, bankName, pendingMatching);
+              // Shown by the load below, once every account's archive flag is fresh.
+              _queueFreshMatching(bankId, bankName, pendingMatching);
             } else if (exchangeResult.connection_status === 'relink_pending') {
-              IndexUtils.showMessage(
-                'dashboard-message',
-                `⏳ ${bankName} relink initiated — waiting for Plaid to deliver complete history. This may take a up to 5 minutes. if not successfull by then, you will be able to attempt a manual retry.`,
+              _say(`⏳ ${bankName} relink initiated — waiting for Plaid to deliver complete history. This may take a up to 5 minutes. if not successfull by then, you will be able to attempt a manual retry.`,
                 'success',
               );
             } else {
-              IndexUtils.showMessage('dashboard-message', `✓ ${bankName} relinked successfully!`, 'success');
+              _say(`✓ ${bankName} relinked successfully!`, 'success');
             }
 
             loadBanks();
           } catch (exchangeError) {
-            IndexUtils.showMessage('dashboard-message', 'Error: ' + exchangeError.message, 'error');
+            _say('Error: ' + exchangeError.message, 'error');
           }
         },
         onExit: (exitError) => {
           if (exitError != null) {
-            IndexUtils.showMessage('dashboard-message', 'Relink canceled or failed', 'error');
+            _say('Relink canceled or failed', 'error');
           }
         },
       });
       handler.open();
     } catch (linkError) {
-      IndexUtils.showMessage('dashboard-message', 'Error: ' + linkError.message, 'error');
+      _say('Error: ' + linkError.message, 'error');
     }
   }
   /** Retry initial sync for a bank that is stuck in pending_initial_sync state 
@@ -564,13 +549,11 @@ const IndexConnectionsList = (() => {
   */
   async function handleRetryInitialSync(bankId, bankName) {
     if (!IndexState.getAuthToken()) {
-      IndexUtils.showMessage('dashboard-message', 'Please login first', 'error');
+      _say('Please login first', 'error');
       return;
     }
 
-    IndexUtils.showMessage(
-      'dashboard-message',
-      `🔄 Retrying initial sync for ${bankName}... this may take a moment.`,
+    _say(`🔄 Retrying initial sync for ${bankName}... this may take a moment.`,
       'info',
     );
 
@@ -578,21 +561,16 @@ const IndexConnectionsList = (() => {
       const result = await IndexApi.retryInitialSync(bankId);
       // Clear stored initial_sync timestamp — resolve by finding the bank's item id
       try {
-        const banks = IndexState.getBanksCache() || [];
-        const bank = banks.find(b => b.bank_id === bankId);
+        const bank = IndexState.findListedBank(bankId);
         const itemId = bank?.plaid_item_id || bank?.item_id || null;
         if (itemId) IndexState.clearActionTimestamp(itemId, 'initial_sync');
       } catch (e) { /* noop */ }
-      IndexUtils.showMessage(
-        'dashboard-message',
-        `✅ ${bankName}: ${result.message}`,
+      _say(`✅ ${bankName}: ${result.message}`,
         'success',
       );
       await loadBanks();
     } catch (retryError) {
-      IndexUtils.showMessage(
-        'dashboard-message',
-        `❌ Retry failed for ${bankName}: ${retryError.message}`,
+      _say(`❌ Retry failed for ${bankName}: ${retryError.message}`,
         'error',
       );
     }
@@ -605,13 +583,11 @@ const IndexConnectionsList = (() => {
    */
   async function handleRetryRelink(bankId, bankName) {
     if (!IndexState.getAuthToken()) {
-      IndexUtils.showMessage('dashboard-message', 'Please login first', 'error');
+      _say('Please login first', 'error');
       return;
     }
 
-    IndexUtils.showMessage(
-      'dashboard-message',
-      `🔄 Retrying sync for ${bankName}... this may take a moment.`,
+    _say(`🔄 Retrying sync for ${bankName}... this may take a moment.`,
       'info',
     );
 
@@ -619,74 +595,49 @@ const IndexConnectionsList = (() => {
       const result = await IndexApi.retryRelink(bankId);
       // Clear stored relink timestamp — resolve by finding the bank's item id
       try {
-        const banks = IndexState.getBanksCache() || [];
-        const bank = banks.find(b => b.bank_id === bankId);
+        const bank = IndexState.findListedBank(bankId);
         const itemId = bank?.plaid_item_id || bank?.item_id || null;
         if (itemId) IndexState.clearActionTimestamp(itemId, 'relink');
       } catch (e) { /* noop */ }
-      IndexUtils.showMessage(
-        'dashboard-message',
-        `✅ ${bankName}: ${result.message}`,
+      _say(`✅ ${bankName}: ${result.message}`,
         'success',
       );
       await loadBanks();
     } catch (retryError) {
-      IndexUtils.showMessage(
-        'dashboard-message',
-        `❌ Retry failed for ${bankName}: ${retryError.message}`,
+      _say(`❌ Retry failed for ${bankName}: ${retryError.message}`,
         'error',
       );
     }
   }
 
   /**
-   * Disconnect flow — presents a choice dialog with three options:
-   * 1. Convert to manual (preserve data, stop Plaid billing)
-   * 2. Disconnect & archive (convert + hide from views)
-   * 3. Hard delete (irreversible)
+   * Disconnect flow — a numbered choice (see disconnectChoices):
+   * 1. Disconnect and keep the data (linked banks only). An archived bank
+   *    stays archived and leaves the dashboard.
+   * 2. Hard delete (irreversible)
    */
   async function handleDisconnect(bankId, bankName, connectionStatus, itemId) {
     if (!IndexState.getAuthToken()) {
-      IndexUtils.showMessage('dashboard-message', 'Please login first', 'error');
+      _say('Please login first', 'error');
       return;
     }
 
-    // Build options based on current connection status
-    const isLinked = connectionStatus === 'linked';
+    const listedBank = IndexState.findListedBank(bankId);
+    const isArchived = Boolean(listedBank && listedBank.is_archived);
+    const choices = disconnectChoices({
+      bankName,
+      connectionStatus,
+      isArchived,
+      hasPlaidItem: Boolean(itemId),
+    });
 
-    const options = [];
-    if (isLinked) {
-      options.push('1. Disconnect & use as manual — stops Plaid sync, keeps all data');
-    }
-    options.push(`${isLinked ? '2' : '1'}. Disconnect & archive — ${isLinked ? 'stops sync, ' : ''}hides from dashboard (data preserved in Accounts page)`);
-    options.push(`${isLinked ? '3' : '2'}. Hard delete — permanently removes bank, accounts, and ALL transactions (IRREVERSIBLE)`);
-
-    const choicePromptText = `How would you like to disconnect ${bankName}?\n\n${options.join('\n')}\n\nEnter the number of your choice:`;
-
-    const choice = prompt(choicePromptText);
+    const choice = prompt(choices.promptText);
     if (!choice) return; // User canceled
 
-    const choiceNumber = parseInt(choice.trim(), 10);
-    let mode = null;
-
-    if (isLinked) {
-      switch (choiceNumber) {
-        case 1: mode = 'convert'; break;
-        case 2: mode = 'archive'; break;
-        case 3: mode = 'delete'; break;
-        default:
-          IndexUtils.showMessage('dashboard-message', 'Invalid choice. Please try again.', 'error');
-          return;
-      }
-    } else {
-      // For non-linked banks (converted/manual), convert option not relevant
-      switch (choiceNumber) {
-        case 1: mode = 'archive'; break;
-        case 2: mode = 'delete'; break;
-        default:
-          IndexUtils.showMessage('dashboard-message', 'Invalid choice. Please try again.', 'error');
-          return;
-      }
+    const mode = disconnectModeForChoice(choices, choice);
+    if (!mode) {
+      _say('Invalid choice. Please try again.', 'error');
+      return;
     }
 
     // Extra confirmation for hard delete
@@ -708,18 +659,49 @@ const IndexConnectionsList = (() => {
 
       if (ok) {
         if (itemId) invalidateItemInfoCache(itemId);
-        const modeLabels = { convert: 'converted to manual', archive: 'archived', delete: 'deleted' };
-        IndexUtils.showMessage('dashboard-message', `✓ ${bankName} ${modeLabels[mode]} successfully!`, 'success');
+        markTransactionCacheStale();
+        _say(disconnectSuccessMessage(bankName, mode, isArchived), 'success');
         loadBanks();
       } else {
-        IndexUtils.showMessage('dashboard-message', 'Error: ' + (data.error || 'Failed to disconnect bank'), 'error');
+        _say('Error: ' + (data.error || 'Failed to disconnect bank'), 'error');
       }
     } catch (disconnectError) {
-      IndexUtils.showMessage('dashboard-message', 'Error: ' + disconnectError.message, 'error');
+      _say('Error: ' + disconnectError.message, 'error');
     }
   }
 
   // ── Account Matching Modal (pass 4 UI) ────────────────
+
+  // bank_id → a relink question the server just returned, held in memory
+  // until the next load shows it. The server can ask a relink question
+  // again, so losing this copy loses nothing.
+  const _freshMatchingPayloads = {};
+
+  function _isMatchingModalOpen() {
+    const overlay = document.getElementById('account-matching-overlay');
+    return Boolean(overlay && overlay.style.display === 'flex');
+  }
+
+  /**
+   * Keep a question the server just returned, for the next load to show
+   * once every account's archive flag is fresh. An update-mode question
+   * goes into the draft at once: the server cannot ask it again, so a
+   * failed load, or a modal already open for another bank, must not lose
+   * it. A new question on a bank the user had set aside comes up again.
+   */
+  function _queueFreshMatching(bankId, bankName, pendingMatching) {
+    if (!bankId || !pendingMatching) return;
+    IndexState.resumeMatchingForBank(bankId);
+    _lostQuestionBankIds.delete(bankId);
+    const payload = normalizeMatchingPayload(pendingMatching, _accountStatesById);
+    if (payload.shape === MATCHING_SHAPE_UPDATE) {
+      delete _freshMatchingPayloads[bankId];
+      _saveMatchingDraft(bankId, matchingDraftForSave({ bankName, payload, picks: {} }));
+      return;
+    }
+    _clearMatchingDraft(bankId);
+    _freshMatchingPayloads[bankId] = pendingMatching;
+  }
 
   /**
    * Show the account matching modal after a refresh or relink where the
@@ -733,66 +715,46 @@ const IndexConnectionsList = (() => {
    * Direct matches (plaid_account_id unchanged) are locked — no override.
    * Auto-matched accounts are pre-selected but editable.
    * Genuinely new accounts default to "+ Create new account".
-   *
-   * Handles both the new update-mode shape (plaid_rows, existing_accounts)
-   * and the old relink shape (existing_candidates, plaid_candidates) by
-   * normalizing the relink shape into the update-mode format.
+   * An archived account is marked Archived. For an archived Plaid account,
+   * a candidate that is not archived is listed disabled: the server would
+   * refuse that merge.
    *
    * @param {string} bankId - The bank being refreshed/relinked.
    * @param {string} bankName - Display name for messages.
-   * @param {Object} pendingMatching - Backend's pending_account_matching payload.
+   * @param {Object} payload - From normalizeMatchingPayload or refreshSavedUpdatePayload.
+   * @param {{savedPicks?: Object<string, string>}} [options] Picks to put back.
    */
-  function _showAccountMatchingModal(bankId, bankName, pendingMatching) {
+  function _showAccountMatchingModal(bankId, bankName, payload, { savedPicks = {} } = {}) {
     const overlay = document.getElementById('account-matching-overlay');
     const body = document.getElementById('matching-modal-body');
     const confirmBtn = document.getElementById('matching-confirm-btn');
     const skipBtn = document.getElementById('matching-skip-btn');
+    const laterBtn = document.getElementById('matching-later-btn');
     const title = document.getElementById('matching-modal-title');
 
     if (!overlay || !body) return;
 
-    // ── Normalize old relink shape → new update-mode shape ──────────
-    if (!pendingMatching.plaid_rows && pendingMatching.existing_candidates) {
-      pendingMatching.plaid_rows = (pendingMatching.plaid_candidates || []).map(plaidCandidate => ({
-        plaid_account_id: plaidCandidate.plaid_account_id || plaidCandidate.account_id,
-        app_account_id: plaidCandidate.account_id,
-        plaid_name: plaidCandidate.plaid_name || plaidCandidate.account_name,
-        plaid_mask: plaidCandidate.plaid_mask,
-        plaid_type: plaidCandidate.plaid_type,
-        plaid_subtype: plaidCandidate.plaid_subtype,
-        current_balance: plaidCandidate.current_balance,
-        match_status: 'new',
-        match_method: null,
-        suggested_existing_id: null,
-      }));
-      pendingMatching.existing_accounts = pendingMatching.existing_candidates.map(existingItem => ({
-        ...existingItem,
-        mask: existingItem.mask || null,
-      }));
-      pendingMatching.orphaned_account_ids = pendingMatching.existing_candidates.map(
-        existingItem => existingItem.account_id,
-      );
-      pendingMatching.suggested_matches = {};
-    }
-
-    _persistPendingAccountMatchingDraft(bankId, bankName, pendingMatching);
-
+    _hideMatchingRefusal();
     title.textContent = `Match Accounts — ${bankName}`;
 
-    const plaidRows = pendingMatching.plaid_rows || [];
-    const existingAccounts = pendingMatching.existing_accounts || [];
-    const orphanedAccountIds = new Set(pendingMatching.orphaned_account_ids || []);
-    const suggestedMatches = pendingMatching.suggested_matches || {};
-    const transactionsBilled = pendingMatching.transactions_billed || false;
+    const plaidRows = payload.plaid_rows || [];
+    const existingAccounts = payload.existing_accounts || [];
+    const orphanedAccountIds = new Set(payload.orphaned_account_ids || []);
+    const suggestedMatches = payload.suggested_matches || {};
+    const transactionsBilled = payload.transactions_billed || false;
+    const optionsByRow = plaidRows.map(plaidRow => matchingCandidateOptions(plaidRow, existingAccounts, orphanedAccountIds));
 
     // Build rows — one per Plaid account
     const rowsHtml = plaidRows.map((plaidRow, rowIndex) => {
       const isDirect = plaidRow.match_status === 'direct';
       const isAutoMatched = plaidRow.match_status === 'auto_matched';
-      const displayName = plaidRow.plaid_name || 'Unknown';
-      const maskLabel = plaidRow.plaid_mask ? ` (••${plaidRow.plaid_mask})` : '';
+      const displayName = _escapeHtml(plaidRow.plaid_name || 'Unknown');
+      const maskLabel = plaidRow.plaid_mask ? ` (••${_escapeHtml(plaidRow.plaid_mask)})` : '';
       const typeLabel = [plaidRow.plaid_type, plaidRow.plaid_subtype].filter(Boolean).join('/');
       const balanceFormatted = _formatCurrency(plaidRow.current_balance);
+      const archivedBadge = plaidRow.is_archived
+        ? ' <span class="status-badge status-archived" title="This account is archived: it is not part of your books">Archived</span>'
+        : '';
 
       // Status badge
       let statusBadge = '';
@@ -804,42 +766,13 @@ const IndexConnectionsList = (() => {
         statusBadge = '<span class="status-badge status-manual">new</span>';
       }
 
-      // Dropdown options — split into same-bank and cross-bank groups
-      const sameBankOptions = [];
-      const crossBankOptions = [];
-      existingAccounts.forEach(existingAccount => {
-        const existingLabel = existingAccount.custom_name || existingAccount.account_name || 'Unknown';
-        const existingMask = existingAccount.mask ? ` (••${existingAccount.mask})` : '';
-        const existingCategory = [existingAccount.account_category, existingAccount.account_subcategory]
-          .filter(Boolean).join('/');
-        const existingBalance = _formatCurrency(existingAccount.current_balance);
-        const isOrphan = orphanedAccountIds.has(existingAccount.account_id);
-        const orphanTag = isOrphan ? ' [orphaned]' : '';
-
-        if (existingAccount.is_cross_bank) {
-          const bankLabel = existingAccount.bank_name || 'Other Bank';
-          crossBankOptions.push(
-            `<option value="${existingAccount.account_id}" data-cross-bank="true">⚠️ ${existingLabel}${existingMask} — ${existingCategory} — ${existingBalance} [from: ${bankLabel}]</option>`,
-          );
-        } else {
-          sameBankOptions.push(
-            `<option value="${existingAccount.account_id}">${existingLabel}${existingMask} — ${existingCategory} — ${existingBalance}${orphanTag}</option>`,
-          );
-        }
-      });
-
-      let existingOptionsHtml = sameBankOptions.join('');
-      if (crossBankOptions.length) {
-        existingOptionsHtml += `<optgroup label="⚠️ Cross-bank matches (different connection)">${crossBankOptions.join('')}</optgroup>`;
-      }
-
       // For direct matches: locked display, no dropdown
       if (isDirect) {
         return `
           <div class="matching-pair-row matching-row-locked" data-row-index="${rowIndex}">
             <div class="matching-plaid-card">
               <div class="card-name">${displayName}${maskLabel}</div>
-              <div class="card-meta">${typeLabel} · ${statusBadge}</div>
+              <div class="card-meta">${typeLabel} · ${statusBadge}${archivedBadge}</div>
               <div class="card-balance">Balance: ${balanceFormatted}</div>
             </div>
             <div class="matching-arrow">→</div>
@@ -850,23 +783,40 @@ const IndexConnectionsList = (() => {
           </div>`;
       }
 
-      // Pre-select the suggested match or "Create new"
-      const suggestedId = plaidRow.suggested_existing_id || suggestedMatches[plaidRow.plaid_account_id] || '';
+      // Dropdown options — split into same-bank and cross-bank groups
+      const rowOptions = optionsByRow[rowIndex];
+      const optionHtml = option => {
+        const attributes = [`value="${_escapeHtml(option.accountId)}"`];
+        if (option.isCrossBank) attributes.push('data-cross-bank="true"');
+        if (option.blocked) attributes.push('data-blocked="true"', 'disabled');
+        return `<option ${attributes.join(' ')}>${_escapeHtml(option.text)}</option>`;
+      };
+      let existingOptionsHtml = rowOptions.filter(option => !option.isCrossBank).map(optionHtml).join('');
+      const crossBankOptions = rowOptions.filter(option => option.isCrossBank);
+      if (crossBankOptions.length) {
+        existingOptionsHtml += `<optgroup label="⚠️ Cross-bank matches (different connection)">${crossBankOptions.map(optionHtml).join('')}</optgroup>`;
+      }
+      const blockedNote = rowOptions.some(option => option.blocked)
+        ? '<div class="match-option-detail match-option-blocked">This account is archived, so an account that is not archived '
+          + 'cannot be merged into it. To merge one, archive it first on the Accounts page; Decide later keeps this '
+          + 'question waiting meanwhile.</div>'
+        : '';
 
       return `
         <div class="matching-pair-row" data-row-index="${rowIndex}">
           <div class="matching-plaid-card">
             <div class="card-name">${displayName}${maskLabel}</div>
-            <div class="card-meta">${typeLabel} · ${statusBadge}</div>
+            <div class="card-meta">${typeLabel} · ${statusBadge}${archivedBadge}</div>
             <div class="card-balance">Balance: ${balanceFormatted}</div>
           </div>
           <div class="matching-arrow">→</div>
           <div class="matching-existing-select">
             <select data-row="${rowIndex}">
-              <option value="__create_new__">+ Create new account</option>
+              <option value="${MATCHING_CREATE_NEW}">+ Create new account</option>
               ${existingOptionsHtml}
             </select>
             <div class="match-option-detail">Choose an existing account or create new</div>
+            ${blockedNote}
             <div class="cross-bank-warning" style="display:none;">
               ⚠️ This account belongs to a different bank connection. Merging cross-bank is rarely correct — only proceed if you are sure these represent the same account.
             </div>
@@ -881,34 +831,48 @@ const IndexConnectionsList = (() => {
         <div id="matching-summary-body"></div>
       </div>`;
 
-    // Pre-select suggested matches in dropdowns
+    // Put back the picks already made, else pre-select the suggestion
     const selects = body.querySelectorAll('select[data-row]');
     selects.forEach(selectElement => {
       const rowIndex = parseInt(selectElement.dataset.row, 10);
       const plaidRow = plaidRows[rowIndex];
       if (!plaidRow) return;
 
-      const suggestedId = plaidRow.suggested_existing_id || suggestedMatches[plaidRow.plaid_account_id] || '';
-      if (suggestedId) {
-        const optionExists = Array.from(selectElement.options).some(
-          opt => opt.value === suggestedId,
-        );
-        if (optionExists) selectElement.value = suggestedId;
+      const rowOptions = optionsByRow[rowIndex];
+      const pick = pickToRestore(savedPicks[plaidRow.plaid_account_id], rowOptions)
+        || suggestedPickFor(plaidRow, suggestedMatches, rowOptions);
+      if (pick) {
+        const optionExists = Array.from(selectElement.options).some(opt => opt.value === pick);
+        if (optionExists) selectElement.value = pick;
       }
     });
+
+    const _currentPicks = () => {
+      const picks = {};
+      selects.forEach(selectElement => {
+        const plaidRow = plaidRows[parseInt(selectElement.dataset.row, 10)];
+        if (plaidRow) picks[plaidRow.plaid_account_id] = selectElement.value;
+      });
+      return picks;
+    };
+
+    const _saveDraft = () => {
+      _saveMatchingDraft(bankId, matchingDraftForSave({ bankName, payload, picks: _currentPicks() }));
+    };
 
     // ── Sync dropdowns + summary ────────────────────────────────────
     const _syncDropdowns = () => {
       const selectedValues = new Set(
         Array.from(selects).map(selectElement => selectElement.value)
-          .filter(val => val !== '' && val !== '__create_new__'),
+          .filter(val => val !== '' && val !== MATCHING_CREATE_NEW),
       );
 
       selects.forEach(selectElement => {
         const ownValue = selectElement.value;
         Array.from(selectElement.options).forEach(opt => {
-          if (opt.value === '' || opt.value === '__create_new__') return;
-          opt.disabled = selectedValues.has(opt.value) && opt.value !== ownValue;
+          if (opt.value === '' || opt.value === MATCHING_CREATE_NEW) return;
+          const takenElsewhere = selectedValues.has(opt.value) && opt.value !== ownValue;
+          opt.disabled = opt.dataset.blocked === 'true' || takenElsewhere;
         });
 
         // Show/hide cross-bank warning based on selected option
@@ -933,8 +897,8 @@ const IndexConnectionsList = (() => {
 
       // Rows from Plaid
       plaidRows.forEach((plaidRow, rowIndex) => {
-        const plaidName = plaidRow.plaid_name || 'Unknown';
-        const plaidMask = plaidRow.plaid_mask ? ` (••${plaidRow.plaid_mask})` : '';
+        const plaidName = _escapeHtml(plaidRow.plaid_name || 'Unknown');
+        const plaidMask = plaidRow.plaid_mask ? ` (••${_escapeHtml(plaidRow.plaid_mask)})` : '';
 
         if (plaidRow.match_status === 'direct') {
           summaryRows.push({
@@ -947,9 +911,9 @@ const IndexConnectionsList = (() => {
         }
 
         const selectElement = body.querySelector(`select[data-row="${rowIndex}"]`);
-        const selectedVal = selectElement ? selectElement.value : '__create_new__';
+        const selectedVal = selectElement ? selectElement.value : MATCHING_CREATE_NEW;
 
-        if (selectedVal === '__create_new__') {
+        if (selectedVal === MATCHING_CREATE_NEW) {
           summaryRows.push({
             name: plaidName + plaidMask,
             action: 'New account',
@@ -961,8 +925,8 @@ const IndexConnectionsList = (() => {
             account => account.account_id === selectedVal,
           );
           const existingDisplayName = existingMatch
-            ? (existingMatch.custom_name || existingMatch.account_name || 'Unknown')
-            : selectedVal;
+            ? _escapeHtml(existingMatch.custom_name || existingMatch.account_name || 'Unknown')
+            : _escapeHtml(selectedVal);
           const isCrossBankMatch = existingMatch && existingMatch.is_cross_bank;
           matchedExistingIds.add(selectedVal);
 
@@ -985,7 +949,7 @@ const IndexConnectionsList = (() => {
       existingAccounts.forEach(existingAccount => {
         if (matchedExistingIds.has(existingAccount.account_id)) return;
         if (!orphanedAccountIds.has(existingAccount.account_id)) return;
-        const existingName = existingAccount.custom_name || existingAccount.account_name || 'Unknown';
+        const existingName = _escapeHtml(existingAccount.custom_name || existingAccount.account_name || 'Unknown');
         summaryRows.push({
           name: existingName,
           action: '→ Manual (converted)',
@@ -1015,16 +979,27 @@ const IndexConnectionsList = (() => {
     };
 
     selects.forEach(selectElement => {
-      selectElement.addEventListener('change', _syncDropdowns);
+      selectElement.addEventListener('change', () => {
+        _hideMatchingRefusal();
+        _syncDropdowns();
+        _saveDraft();
+      });
     });
 
     // Initial sync
     _syncDropdowns();
+    _saveDraft();
 
     // Wire up buttons
     confirmBtn.onclick = () => _handleConfirmMatches(
       bankId, bankName, plaidRows, existingAccounts, orphanedAccountIds, transactionsBilled,
     );
+    if (laterBtn) {
+      laterBtn.onclick = () => {
+        _saveDraft();
+        _deferAccountMatching(bankId, bankName);
+      };
+    }
     skipBtn.onclick = () => _skipAccountMatching(bankId, bankName, orphanedAccountIds);
 
     overlay.style.display = 'flex';
@@ -1040,6 +1015,10 @@ const IndexConnectionsList = (() => {
    *
    * Unmatched orphaned account IDs are sent so the backend can downgrade
    * them to converted status.
+   *
+   * A refusal (an archived account on one side only, or an active bill on
+   * the account a match would archive) is shown in the modal, which stays
+   * open with the picks as they were.
    */
   async function _handleConfirmMatches(bankId, bankName, plaidRows, existingAccounts, orphanedAccountIds, transactionsBilled) {
     const body = document.getElementById('matching-modal-body');
@@ -1054,7 +1033,7 @@ const IndexConnectionsList = (() => {
       const rowIndex = parseInt(selectElement.dataset.row, 10);
       const selectedVal = selectElement.value;
 
-      if (selectedVal === '__create_new__' || selectedVal === '') return;
+      if (selectedVal === MATCHING_CREATE_NEW || selectedVal === '') return;
 
       const plaidRow = plaidRows[rowIndex];
       if (!plaidRow) return;
@@ -1077,13 +1056,14 @@ const IndexConnectionsList = (() => {
     }
 
     // Disable button while processing
+    _hideMatchingRefusal();
     confirmBtn.disabled = true;
     confirmBtn.textContent = 'Processing…';
 
     try {
       if (matches.length) {
         const confirmResult = await IndexApi.confirmAccountMatching(bankId, matches, unmatchedOrphans);
-        _clearPendingAccountMatchingDraft();
+        _finishMatchingForBank(bankId);
         _closeAccountMatchingModal();
 
         const mergedCount = confirmResult.matches_processed || 0;
@@ -1094,15 +1074,13 @@ const IndexConnectionsList = (() => {
         if (orphansConverted > 0) {
           statusMessage += ` ${orphansConverted} account(s) converted to manual.`;
         }
-        IndexUtils.showMessage('dashboard-message', statusMessage, 'success');
+        _say(statusMessage, 'success');
       } else {
         // No matches but there are orphans to downgrade
         await IndexApi.skipAccountMatching(bankId, unmatchedOrphans);
-        _clearPendingAccountMatchingDraft();
+        _finishMatchingForBank(bankId);
         _closeAccountMatchingModal();
-        IndexUtils.showMessage(
-          'dashboard-message',
-          `✓ ${bankName} updated! ${unmatchedOrphans.length} account(s) converted to manual.`,
+        _say(`✓ ${bankName} updated! ${unmatchedOrphans.length} account(s) converted to manual.`,
           'success',
         );
       }
@@ -1110,7 +1088,9 @@ const IndexConnectionsList = (() => {
     } catch (confirmError) {
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'Confirm Matches';
-      IndexUtils.showMessage('dashboard-message', 'Error: ' + confirmError.message, 'error');
+      const refusalView = matchingRefusalView(confirmError.refusal)
+        || { sentence: `Error: ${confirmError.message}`, links: [] };
+      _showMatchingRefusal(refusalView);
     }
   }
 
@@ -1131,15 +1111,13 @@ const IndexConnectionsList = (() => {
 
     try {
       await IndexApi.skipAccountMatching(bankId, orphanIds);
-      _clearPendingAccountMatchingDraft();
+      _finishMatchingForBank(bankId);
       _closeAccountMatchingModal();
 
       const orphanNote = orphanIds.length
         ? ` ${orphanIds.length} account(s) converted to manual.`
         : '';
-      IndexUtils.showMessage(
-        'dashboard-message',
-        `✓ ${bankName} updated successfully! (Account matching skipped —` +
+      _say(`✓ ${bankName} updated successfully! (Account matching skipped —` +
         ` you can manually merge accounts later from the Accounts page.)${orphanNote}`,
         'success',
       );
@@ -1147,10 +1125,60 @@ const IndexConnectionsList = (() => {
     } catch (skipError) {
       if (skipBtn) {
         skipBtn.disabled = false;
-        skipBtn.textContent = 'Skip';
+        skipBtn.textContent = 'Skip (No Matches)';
       }
-      IndexUtils.showMessage('dashboard-message', 'Error: ' + skipError.message, 'error');
+      _say('Error: ' + skipError.message, 'error');
     }
+  }
+
+  /**
+   * Decide later: close the modal and leave the match pending. Nothing is
+   * sent to the server. The modal stays down for this bank until Finish
+   * matching is pressed or the user signs in again.
+   */
+  function _deferAccountMatching(bankId, bankName) {
+    IndexState.deferMatchingForBank(bankId);
+    _closeAccountMatchingModal();
+    _renderBanksFromState();
+    _say(`Account matching for ${bankName} is waiting. Press Finish matching on its line when you are ready.`,
+      'info',
+    );
+  }
+
+  /**
+   * Finish matching: load the banks afresh, and let that load open this
+   * bank's question, so every account shows as it is now.
+   */
+  async function finishMatching(bankId) {
+    IndexState.resumeMatchingForBank(bankId);
+    if (_isMatchingModalOpen()) return;
+    await loadBanks({ requestedBankId: bankId });
+  }
+
+  /**
+   * Skip matching, pressed on a bank whose question this browser no longer
+   * has. The bank's new accounts are kept as separate accounts.
+   */
+  async function _skipLostMatching(bankId, bankName) {
+    try {
+      await IndexApi.skipAccountMatching(bankId);
+      _lostQuestionBankIds.delete(bankId);
+      _finishMatchingForBank(bankId);
+      _say(`✓ ${bankName}: account matching skipped. Its new accounts are kept as separate accounts.`, 'success');
+      loadBanks();
+    } catch (skipError) {
+      _say('Error: ' + skipError.message, 'error');
+    }
+  }
+
+  /** The match is answered (confirmed or skipped): forget its draft and deferral. */
+  function _finishMatchingForBank(bankId) {
+    _clearMatchingDraft(bankId);
+    IndexState.resumeMatchingForBank(bankId);
+    delete _freshMatchingPayloads[bankId];
+    // Why: a merge moves rows between accounts and a finished relink drains
+    // staged rows, so the transactions page must download its list again.
+    markTransactionCacheStale();
   }
 
   /**
@@ -1159,6 +1187,7 @@ const IndexConnectionsList = (() => {
   function _closeAccountMatchingModal() {
     const overlay = document.getElementById('account-matching-overlay');
     if (overlay) overlay.style.display = 'none';
+    _hideMatchingRefusal();
 
     const confirmBtn = document.getElementById('matching-confirm-btn');
     if (confirmBtn) {
@@ -1169,113 +1198,176 @@ const IndexConnectionsList = (() => {
     const skipBtn = document.getElementById('matching-skip-btn');
     if (skipBtn) {
       skipBtn.disabled = false;
-      skipBtn.textContent = 'Skip';
+      skipBtn.textContent = 'Skip (No Matches)';
     }
   }
 
-  function _persistPendingAccountMatchingDraft(bankId, bankName, pendingMatching) {
-    try {
-      localStorage.setItem(
-        ACCOUNT_MATCHING_DRAFT_KEY,
-        JSON.stringify({ bankId, bankName, pendingMatching, savedAt: Date.now() }),
+  /** Show a refused confirm's sentence inside the modal, with where to fix it. */
+  function _showMatchingRefusal(refusalView) {
+    const refusalElement = document.getElementById('matching-modal-refusal');
+    if (!refusalElement || !refusalView) return;
+    const links = refusalView.links.map(link =>
+      `<a class="matching-refusal-link" href="${link.href}">${_escapeHtml(link.label)}</a>`,
+    ).join(' ');
+    refusalElement.innerHTML = `<span class="matching-refusal-text">${_escapeHtml(refusalView.sentence)}</span>`
+      + (links ? ` ${links}` : '');
+    refusalElement.hidden = false;
+  }
+
+  function _hideMatchingRefusal() {
+    const refusalElement = document.getElementById('matching-modal-refusal');
+    if (!refusalElement) return;
+    refusalElement.hidden = true;
+    refusalElement.innerHTML = '';
+  }
+
+  // ── Matching drafts (bank_id → picks, and an update-mode question) ──
+  // Kept per signed-in user by IndexState.
+
+  function _saveMatchingDraft(bankId, draft) {
+    const drafts = IndexState.getMatchingDrafts();
+    drafts[bankId] = draft;
+    IndexState.setMatchingDrafts(drafts);
+  }
+
+  function _clearMatchingDraft(bankId) {
+    const drafts = IndexState.getMatchingDrafts();
+    if (!(bankId in drafts)) return;
+    delete drafts[bankId];
+    IndexState.setMatchingDrafts(drafts);
+  }
+
+  /**
+   * Run one bank's step from planMatchingOnLoad.
+   *
+   * A relink question the server just returned is shown as it came; an
+   * update-mode question comes from the draft, with every account brought
+   * up to date from this load's banks; otherwise a relink question is
+   * asked again from GET pending-account-matching. Saved picks are put
+   * back where they still apply.
+   * @param {Object} bank A listed bank with matching_pending.
+   * @param {string} step A MATCHING_STEP_ value.
+   * @param {boolean} requestedByUser Finish matching was pressed.
+   */
+  async function _runMatchingStep(bank, step, requestedByUser) {
+    const bankId = bank.bank_id;
+    const bankName = bankDisplayName(bank);
+    const draft = IndexState.getMatchingDrafts()[bankId] || null;
+    const savedPicks = (draft && draft.picks) || {};
+
+    if (step === MATCHING_STEP_SHOW_FRESH) {
+      const freshPayload = _freshMatchingPayloads[bankId];
+      delete _freshMatchingPayloads[bankId];
+      _showAccountMatchingModal(bankId, bankName, normalizeMatchingPayload(freshPayload, _accountStatesById));
+      return;
+    }
+
+    if (step === MATCHING_STEP_SHOW_DRAFT) {
+      _showAccountMatchingModal(
+        bankId, bankName, refreshSavedUpdatePayload(draft.updatePayload, _accountStatesById), { savedPicks },
       );
-    } catch (persistError) {
-      console.warn('Could not persist account matching draft', persistError);
+      return;
     }
-  }
 
-  function _clearPendingAccountMatchingDraft() {
+    if (step === MATCHING_STEP_ASK_SKIP) {
+      _lostQuestionBankIds.add(bankId);
+      _renderBanksFromState();
+      return;
+    }
+
+    if (step !== MATCHING_STEP_FETCH) return;
+
+    let serverAnswer;
     try {
-      localStorage.removeItem(ACCOUNT_MATCHING_DRAFT_KEY);
-    } catch (_clearError) {
-      // no-op
-    }
-  }
-
-  function _restorePendingAccountMatchingDraft(banks) {
-    const overlay = document.getElementById('account-matching-overlay');
-    if (overlay && overlay.style.display === 'flex') return;
-
-    let draft = null;
-    try {
-      draft = JSON.parse(localStorage.getItem(ACCOUNT_MATCHING_DRAFT_KEY) || 'null');
-    } catch (parseError) {
-      console.warn('Invalid account matching draft payload', parseError);
-      _clearPendingAccountMatchingDraft();
+      serverAnswer = await IndexApi.fetchPendingAccountMatching(bankId);
+    } catch (fetchError) {
+      console.warn('Could not load pending account matching from backend', fetchError);
+      if (requestedByUser) _say(`Error: ${fetchError.message}`, 'error');
       return;
     }
 
-    if (!draft?.bankId || !draft?.pendingMatching) return;
+    const nextStep = pendingMatchingStep({
+      bank, deferred: false, requestedByUser, hasFreshPayload: false, hasSavedQuestion: false,
+      serverAnswer: serverAnswer || null,
+    });
 
-    const targetBank = (banks || []).find(bank => bank.bank_id === draft.bankId);
-    if (!targetBank) {
-      _clearPendingAccountMatchingDraft();
+    if (nextStep === MATCHING_STEP_AUTO_SKIP) {
+      // A relink the server says has nothing left to match: skipping only
+      // clears the flag and lets the relink finish.
+      try {
+        await IndexApi.skipAccountMatching(bankId);
+        _finishMatchingForBank(bankId);
+        console.info(`Auto-skipped account matching for bank ${bankId} (relink with nothing left to match)`);
+        if (requestedByUser) _say(`Nothing is left to match for ${bankName}.`, 'info');
+        loadBanks();
+      } catch (skipError) {
+        console.warn('Auto-skip account matching failed', skipError);
+      }
       return;
     }
 
-    const existingCandidates = draft.pendingMatching.existing_candidates || [];
-    const plaidCandidates = draft.pendingMatching.plaid_candidates || [];
-    if (!existingCandidates.length || !plaidCandidates.length) {
-      _clearPendingAccountMatchingDraft();
-      return;
-    }
-
+    if (nextStep !== MATCHING_STEP_SHOW_SERVER || _isMatchingModalOpen()) return;
     _showAccountMatchingModal(
-      draft.bankId,
-      draft.bankName || targetBank.custom_name || targetBank.bank_name || 'Bank',
-      draft.pendingMatching,
+      bankId, bankName, normalizeMatchingPayload(serverAnswer, _accountStatesById), { savedPicks },
     );
   }
 
   /**
-   * If any bank has matching_pending=true and the localStorage draft didn't
-   * already restore the modal, fetch the matching data from the backend and
-   * show the modal. Fires once per loadBanks cycle — the first matching_pending
-   * bank wins (multiple pending banks at once is not a realistic scenario).
-   *
-   * When the backend says matching is no longer needed (e.g. accounts were
-   * already promoted or candidates are missing), auto-skip to clear the
-   * matching_pending flag so the bank doesn't stay stuck in limbo.
+   * On each load, act on one bank whose match is pending (see
+   * planMatchingOnLoad). Archived connections count: their matches need
+   * answering too.
+   * @param {Array<Object>} banks Every listed bank.
+   * @param {string|null} requestedBankId The bank Finish matching was pressed for.
+   * @param {{bankId: string, wasPendingBefore: boolean}|null} canceledRefresh
    */
-  async function _checkForPendingAccountMatching(banks) {
-    const overlay = document.getElementById('account-matching-overlay');
-    if (overlay && overlay.style.display === 'flex') return;
-
-    const pendingBank = (banks || []).find(bank => bank.matching_pending);
-    if (!pendingBank) return;
-
-    try {
-      const matchingData = await IndexApi.fetchPendingAccountMatching(pendingBank.bank_id);
-      if (!matchingData?.needed) {
-        // Backend found no actionable matches but matching_pending is
-        // still true — auto-skip to clear the flag and finalize the
-        // relink so the bank doesn't stay stuck in relink_pending.
+  async function _checkForPendingAccountMatching(banks, requestedBankId, canceledRefresh) {
+    if (canceledRefresh) {
+      const refreshedBank = (banks || []).find(bank => bank.bank_id === canceledRefresh.bankId) || null;
+      const leftover = isCanceledRefreshLeftover({
+        bank: refreshedBank,
+        wasPendingBefore: canceledRefresh.wasPendingBefore,
+        hasSavedQuestion: banksWithSavedQuestion(IndexState.getMatchingDrafts()).includes(canceledRefresh.bankId),
+      });
+      if (leftover) {
         try {
-          await IndexApi.skipAccountMatching(pendingBank.bank_id);
-          console.info(
-            `Auto-skipped account matching for bank ${pendingBank.bank_id} ` +
-            `(no actionable candidates found)`
-          );
+          await IndexApi.skipAccountMatching(refreshedBank.bank_id);
+          _finishMatchingForBank(refreshedBank.bank_id);
           loadBanks();
         } catch (skipError) {
-          console.warn('Auto-skip account matching failed', skipError);
+          console.warn('Clearing the flag a canceled refresh left failed', skipError);
         }
         return;
       }
-
-      const bankDisplayName = pendingBank.custom_name || pendingBank.bank_name || 'Bank';
-
-      _persistPendingAccountMatchingDraft(pendingBank.bank_id, bankDisplayName, matchingData);
-      _showAccountMatchingModal(pendingBank.bank_id, bankDisplayName, matchingData);
-    } catch (fetchError) {
-      console.warn('Could not restore pending account matching from backend', fetchError);
     }
+
+    Object.keys(_freshMatchingPayloads).forEach(bankId => {
+      const stillPending = (banks || []).some(bank => bank.bank_id === bankId && bank.matching_pending);
+      if (!stillPending) delete _freshMatchingPayloads[bankId];
+    });
+
+    const plan = planMatchingOnLoad({
+      banks,
+      deferredBankIds: IndexState.getDeferredMatchingBanks(),
+      savedQuestionBankIds: banksWithSavedQuestion(IndexState.getMatchingDrafts()),
+      freshBankIds: Object.keys(_freshMatchingPayloads),
+      modalOpen: _isMatchingModalOpen(),
+      requestedBankId,
+    });
+    if (!plan) return;
+
+    if (!plan.bank || plan.step === MATCHING_STEP_NONE) {
+      if (requestedBankId) _say('Account matching for that bank is already finished.', 'info');
+      return;
+    }
+
+    await _runMatchingStep(plan.bank, plan.step, Boolean(requestedBankId));
   }
 
   /**
    * Render dismissible warning banners into #webhook-alerts-container for any
    * linked banks that are in a broken Plaid state (permission_revoked, error,
-   * or needs_update). Clears the container when no broken banks exist.
+   * or needs_update), connected archived banks included. Clears the container
+   * when no broken banks exist.
    */
   function _renderConnectionAlerts(banks) {
     const container = document.getElementById('webhook-alerts-container');
@@ -1294,19 +1386,23 @@ const IndexConnectionsList = (() => {
     const alertsHtml = brokenBanks.map(bank => {
       const name = _escapeHtml(bank.custom_name || bank.bank_name || 'A bank');
       const isRevoked = bank.plaid_item_status === 'permission_revoked';
+      const titleName = bank.is_archived ? `${name} (archived)` : name;
       const title = isRevoked
-        ? `${name} — Permission Revoked`
-        : `${name} — Connection Issue`;
+        ? `${titleName} — Permission Revoked`
+        : `${titleName} — Connection Issue`;
       const detail = isRevoked
         ? `You revoked this app's access at ${name}. Transactions and balances may be out of date until you reconnect.`
         : `${name}'s Plaid connection has an error and may not be syncing.`;
+      const where = bank.is_archived
+        ? 'on its line in the Archived group below. Its monthly Plaid fee continues until you disconnect it'
+        : 'on the bank card below';
 
       return `
         <div class="conn-alert conn-alert-warning" role="alert">
           <span class="conn-alert-icon">⚠️</span>
           <div class="conn-alert-body">
             <strong class="conn-alert-title">${title}</strong>
-            <span class="conn-alert-detail">${detail} Use the <strong>Fix Connection</strong> button on the bank card below.</span>
+            <span class="conn-alert-detail">${detail} Use the <strong>Fix Connection</strong> button ${where}.</span>
           </div>
           <button class="conn-alert-dismiss" aria-label="Dismiss">&times;</button>
         </div>`;
@@ -1462,9 +1558,7 @@ const IndexConnectionsList = (() => {
   }
 
   function _escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text || '';
-    return div.innerHTML;
+    return escapeHtmlText(text || '');
   }
 
   function closeInstitutionPicker() {
@@ -1486,18 +1580,16 @@ const IndexConnectionsList = (() => {
     if (!confirmed) return;
 
     try {
-      IndexUtils.showMessage('dashboard-message', `Activating transactions for ${bankName}…`, 'info');
+      _say(`Activating transactions for ${bankName}…`, 'info');
       const result = await IndexApi.activateTransactions(bankId);
       const activatedCount = (result.accounts_activated || []).length;
-      IndexUtils.showMessage(
-        'dashboard-message',
-        `✓ Transactions activated for ${bankName}! ${activatedCount} account(s) promoted. ` +
+      _say(`✓ Transactions activated for ${bankName}! ${activatedCount} account(s) promoted. ` +
         `Historical data will sync shortly via webhook.`,
         'success',
       );
       loadBanks();
     } catch (activateError) {
-      IndexUtils.showMessage('dashboard-message', 'Error: ' + activateError.message, 'error');
+      _say('Error: ' + activateError.message, 'error');
     }
   }
 
@@ -1511,16 +1603,14 @@ const IndexConnectionsList = (() => {
     if (!confirmed) return;
 
     try {
-      IndexUtils.showMessage('dashboard-message', `Activating investments for ${bankName}…`, 'info');
+      _say(`Activating investments for ${bankName}…`, 'info');
       await IndexApi.activateInvestments(itemId);
-      IndexUtils.showMessage(
-        'dashboard-message',
-        `✓ Investments activated for ${bankName}! Holdings data synced.`,
+      _say(`✓ Investments activated for ${bankName}! Holdings data synced.`,
         'success',
       );
       loadBanks();
     } catch (activateError) {
-      IndexUtils.showMessage('dashboard-message', 'Error: ' + activateError.message, 'error');
+      _say('Error: ' + activateError.message, 'error');
     }
   }
 
@@ -1531,6 +1621,7 @@ const IndexConnectionsList = (() => {
     handleRelink,
     handleDisconnect,
     handleRetryRelink,
+    finishMatching,
     handleActivateTransactions,
     handleActivateInvestments,
     showInstitutionPicker,

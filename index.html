@@ -212,8 +212,10 @@
         account to merge into, or keep "Create new account" to add it fresh.
       </p>
       <div id="matching-modal-body"></div>
+      <div id="matching-modal-refusal" class="matching-refusal" role="alert" hidden></div>
       <div class="matching-modal-actions">
         <button id="matching-confirm-btn" class="btn btn-primary" disabled>Confirm Matches</button>
+        <button id="matching-later-btn" class="btn btn-secondary" title="Close this and answer it later; nothing changes until you do">Decide later</button>
         <button id="matching-skip-btn" class="btn btn-secondary">Skip (No Matches)</button>
       </div>
     </div>
@@ -356,6 +358,35 @@
     .status-converted { background: #4a3a1a; color: #d4a854; }
     .status-dormant { background: #3a2a2a; color: #c08080; }
     .status-relink_pending { background: #4a3a1a; color: #d4a854; }
+    .status-archived {
+      background: var(--bg-hover);
+      color: var(--text-muted);
+      border: 1px solid var(--border-subtle);
+    }
+    .match-option-blocked {
+      color: var(--text-secondary);
+    }
+
+    /* A confirm the server refused: its sentence, with where to fix it */
+    .matching-refusal {
+      margin-top: 16px;
+      padding: 10px 12px;
+      background: var(--color-warning-bg);
+      border: 1px solid var(--color-warning-border);
+      border-radius: 6px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-primary);
+    }
+    .matching-refusal[hidden] {
+      display: none;
+    }
+    .matching-refusal-link {
+      color: var(--accent-link);
+      font-weight: 500;
+      margin-left: 6px;
+      white-space: nowrap;
+    }
 
     /* Transition checkbox zone — full-width below the two columns */
     .matching-transition-zone {
@@ -763,6 +794,7 @@
   <script src="date-helpers.js"></script>
   <script src="nav-sidebar.js"></script>
   <script src="shared/modal-backdrop-guard.js"></script>
+  <script src="shared/transaction-cache-stale.js"></script>
 
   <!-- Index page modules (load order matters: state → api → utils → views → main) -->
   <script src="index/state.js"></script>
@@ -774,6 +806,7 @@
   <script src="index/password-reset.js"></script>
   <script src="index/two-factor.js"></script>
   <script src="index/dashboard.js"></script>
+  <script src="index/connections-rules.js"></script>
   <script src="index/connections-list.js"></script>
   <script src="index/plaid-integration.js"></script>
   <script src="index/main.js"></script>

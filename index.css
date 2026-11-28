@@ -401,6 +401,96 @@ input:focus {
   color: var(--color-danger);
 }
 
+/* Account matching that the user set aside with Decide later */
+.bank-matching-waiting {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-warning);
+}
+
+.bank-btn-finish-matching {
+  background: var(--color-warning);
+  color: #ffffff;
+}
+
+/* Finish matching found no copy of the question in this browser */
+.bank-matching-lost {
+  margin-top: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 6px;
+}
+
+.bank-archived-info .bank-matching-lost {
+  flex-basis: 100%;
+}
+
+.bank-btn-skip-matching {
+  margin-top: 4px;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* Archived group — connected banks that are not part of the user's books */
+.archived-connections {
+  margin-top: 20px;
+}
+
+.archived-connections-heading {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  margin: 0 0 4px;
+}
+
+.archived-connections-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+
+.bank-card-archived {
+  align-items: center;
+  padding: 6px 12px;
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border-subtle);
+}
+
+.bank-archived-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.bank-card-archived .bank-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.bank-archived-tag {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+  .bank-card-archived {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 /* Connect buttons row */
 .connect-buttons {
   display: flex;
