@@ -191,6 +191,60 @@ function rowNeedsReview(txn) {
 }
 
 /**
+ * The rows a "mark visible reviewed" leaves unreviewed because the current
+ * view does not show them: another date, another account, a search or
+ * category filter, a pending row, or a row the user hid. Hidden rows are
+ * counted apart, since nothing on screen hints at them. A waiting match's
+ * hidden matched row is not counted, as in rowNeedsReview.
+ *
+ * @param {Array<Object>} allRows - Every row the page holds.
+ * @param {Array<Object>} visibleRows - The rows the table is showing.
+ * @returns {{count: number, hiddenCount: number}} hiddenCount is part of count.
+ */
+function unreviewedRowsOutsideView(allRows, visibleRows) {
+  const visibleIds = new Set((visibleRows || []).map(row => row && row.transaction_id));
+  const outsideRows = (allRows || []).filter(row =>
+    row && row.reviewed === false && !row.hidden_by_match && !visibleIds.has(row.transaction_id)
+  );
+  return {
+    count: outsideRows.length,
+    hiddenCount: outsideRows.filter(row => row.is_hidden).length,
+  };
+}
+
+/**
+ * The message after "mark visible reviewed". It names the rows still
+ * unreviewed outside the view, and how many of those are hidden, so a clean
+ * table is not read as a clean ledger.
+ *
+ * @param {number} markedCount - Rows this action marked reviewed.
+ * @param {{count: number, hiddenCount: number}} outside - From unreviewedRowsOutsideView.
+ * @returns {string}
+ */
+function markVisibleReviewedMessage(markedCount, outside) {
+  const outsideCount = (outside && outside.count) || 0;
+  const hiddenCount = (outside && outside.hiddenCount) || 0;
+  const marked = markedCount > 0
+    ? `Marked ${markedCount} transaction${markedCount === 1 ? '' : 's'} reviewed.`
+    : 'Nothing to mark: every visible row is already reviewed.';
+  if (!outsideCount) return marked;
+
+  const single = outsideCount === 1;
+  const left = single
+    ? '1 more unreviewed transaction is outside this view'
+    : `${outsideCount} more unreviewed transactions are outside this view`;
+  let hiddenNote = '';
+  if (hiddenCount > 0 && single) {
+    hiddenNote = ', and it is hidden';
+  } else if (hiddenCount > 0 && hiddenCount === outsideCount) {
+    hiddenNote = ', all of them hidden';
+  } else if (hiddenCount > 0) {
+    hiddenNote = `, ${hiddenCount} of them hidden`;
+  }
+  return `${marked} ${left}${hiddenNote}; turn on Unreviewed only to see ${single ? 'it' : 'them'}.`;
+}
+
+/**
  * Which inline edits a ledger row offers. A waiting match offers none, so
  * the row never opens an editor the API would refuse.
  *

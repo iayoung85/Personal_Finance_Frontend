@@ -1325,6 +1325,62 @@ function _collectApproveAllMatchIds(visibleRows) {
 }
 
 /**
+ * The waiting matches Approve All Matches leaves alone because the current
+ * view does not show them: another date or account, a search or category
+ * filter, or a row the user hid. Hidden ones are counted apart, since
+ * nothing on screen hints at them.
+ *
+ * @param {Array<Object>} allRows - Every row the page holds.
+ * @param {Array<Object>} visibleRows - Rows that passed the ledger filters.
+ * @returns {{count: number, hiddenCount: number}} hiddenCount is part of count.
+ */
+function waitingMatchesOutsideView(allRows, visibleRows) {
+  const inViewIds = new Set(_collectApproveAllMatchIds(visibleRows));
+  const outsideIds = new Set();
+  const hiddenIds = new Set();
+
+  (allRows || []).forEach(txn => {
+    // Each row names at most one match; ask the collector which, so this
+    // never disagrees with what Approve All would send.
+    const [matchId] = _collectApproveAllMatchIds([txn]);
+    if (!matchId || inViewIds.has(matchId)) return;
+    outsideIds.add(matchId);
+    if (txn.is_hidden) hiddenIds.add(matchId);
+  });
+
+  return { count: outsideIds.size, hiddenCount: hiddenIds.size };
+}
+
+/**
+ * The sentence that names waiting matches outside the view, or '' when
+ * there are none. It always points at Unreviewed only: that view skips the
+ * date range and the hidden filter, so it reaches a hidden match in another
+ * month where Show hidden alone would not.
+ *
+ * @param {{count: number, hiddenCount: number}} outside - From waitingMatchesOutsideView.
+ * @param {boolean} afterAnApproval - True when this follows matches that
+ *   were just approved, so the rest read as "more".
+ * @returns {string}
+ */
+function waitingMatchesOutsideNote(outside, afterAnApproval) {
+  const count = (outside && outside.count) || 0;
+  const hiddenCount = (outside && outside.hiddenCount) || 0;
+  if (!count) return '';
+
+  const single = count === 1;
+  const more = afterAnApproval ? ' more' : '';
+  const subject = single ? `1${more} waiting match` : `${count}${more} waiting matches`;
+  const remedy = `turn on Unreviewed only to include ${single ? 'it' : 'them'}`;
+
+  if (hiddenCount === count) {
+    return `${subject} ${single ? 'is' : 'are'} hidden; ${remedy}.`;
+  }
+  const where = `${subject} ${single ? 'is' : 'are'} outside this view`;
+  if (hiddenCount === 0) return `${where}; ${remedy}.`;
+  return `${where}, ${hiddenCount} of them hidden; ${remedy}.`;
+}
+
+/**
  * Reasons the API left matches waiting during a bulk approval, one phrase
  * per non-zero skip count. Each phrase carries its own remedy so the user
  * knows what to change before approving again.
@@ -1365,8 +1421,11 @@ async function _handleContextApproveAllMatches() {
   const matchedIds = _collectApproveAllMatchIds(visibleRows);
 
   if (matchedIds.length === 0) {
-    showStatus('No matched transactions in the current view.', 'info');
-    setTimeout(() => clearStatus(), 2500);
+    const outsideNote = waitingMatchesOutsideNote(
+      waitingMatchesOutsideView(transactions, visibleRows), false,
+    );
+    showStatus(`No matched transactions in the current view.${outsideNote ? ` ${outsideNote}` : ''}`, 'info');
+    setTimeout(() => clearStatus(), outsideNote ? 8000 : 2500);
     return;
   }
 
@@ -1377,15 +1436,23 @@ async function _handleContextApproveAllMatches() {
     const result = await approveAllMatches(matchedIds);
     await applyAffectedAccounts(result);
     const skipReasons = _approveAllSkipReasons(result);
-    if (skipReasons.length > 0) {
-      showStatus(_buildApproveAllWarning(result.approved_count, skipReasons), 'warning');
-    } else {
-      showStatus(`Approved ${result.approved_count} match(es)`, 'success');
-    }
+    const resultMessage = skipReasons.length > 0
+      ? _buildApproveAllWarning(result.approved_count, skipReasons)
+      : `Approved ${result.approved_count} match(es).`;
+    const resultType = skipReasons.length > 0 ? 'warning' : 'success';
     _invalidateTransactionCache();
     await fetchAllTransactions(true);
     await refreshSelectedLedgerAfterAffected(result);
     renderTransactionTable();
+
+    // Only the refreshed rows can say what is still waiting; a match hidden
+    // from this view was never sent, and the approved count does not show
+    // it. The message is shown once, here: a warning is a toast, and a
+    // second call would stack a second one.
+    const outsideNote = waitingMatchesOutsideNote(
+      waitingMatchesOutsideView(transactions, visibleTransactions), true,
+    );
+    showStatus(outsideNote ? `${resultMessage} ${outsideNote}` : resultMessage, resultType);
   } catch (approveError) {
     showStatus(`Failed to approve matches: ${approveError.message}`, 'error');
   }
@@ -1403,8 +1470,9 @@ async function _handleContextMarkVisibleReviewed() {
     .map(txn => txn.transaction_id);
 
   if (unreviewedIds.length === 0) {
-    showStatus('Nothing to mark — every visible row is already reviewed.', 'info');
-    setTimeout(() => clearStatus(), 2500);
+    const outside = unreviewedRowsOutsideView(transactions, visibleRows);
+    showStatus(markVisibleReviewedMessage(0, outside), 'info');
+    setTimeout(() => clearStatus(), outside.count ? 8000 : 2500);
     return;
   }
 
@@ -1432,8 +1500,12 @@ async function _handleContextMarkVisibleReviewed() {
     renderTransactionTable();
     renderAccountsSidebar();
 
-    showStatus(`Marked ${data.updated_count || unreviewedIds.length} transaction(s) reviewed`, 'success');
-    setTimeout(() => clearStatus(), 2500);
+    const outside = unreviewedRowsOutsideView(transactions, visibleRows);
+    showStatus(
+      markVisibleReviewedMessage(data.updated_count || unreviewedIds.length, outside),
+      'success',
+    );
+    setTimeout(() => clearStatus(), outside.count ? 8000 : 2500);
   } catch (markError) {
     showStatus(`Failed to mark reviewed: ${markError.message}`, 'error');
   }
