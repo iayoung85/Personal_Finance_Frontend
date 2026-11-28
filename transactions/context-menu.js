@@ -856,8 +856,7 @@ function _buildMenuItemsForRow(txnData) {
     items[items.length - 1].separator = true;
   }
 
-  // "Delete" — manual cleared, MANUAL_FUTURE, and PLAID_CONVERTED (not matched, not orphaned)
-  if ((isManual || isManualFuture || isPlaidConverted) && !isOrphaned) {
+  if (canDeleteRow(txnType)) {
     items.push({
       label: '🗑️ Delete',
       action: 'delete',

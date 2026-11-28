@@ -23,8 +23,6 @@ function applyLocalViewerSettings() {
 
 /**
  * Save every viewer setting as the page holds it, then fetch the list again.
- *
- * @returns {Promise<boolean>} True when the API accepted the viewer settings.
  */
 async function saveSettings() {
   try {
@@ -63,7 +61,7 @@ async function saveSettings() {
     const privacyCheckbox = document.getElementById('privacy-by-default');
     if (privacyCheckbox && !(await savePrivacyByDefault(privacyCheckbox.checked))) {
       showStatus('Settings saved, but the privacy default could not be saved', 'error');
-      return true;
+      return;
     }
 
     showStatus('Settings saved successfully — refreshing transactions…', 'success');
@@ -74,34 +72,59 @@ async function saveSettings() {
     // Re-fetch so the transaction viewer reflects the new settings.
     await fetchAllTransactions(true);
     setTimeout(() => clearStatus(), 2000);
-    return true;
 
   } catch (error) {
     console.error('Error saving settings:', error);
     showStatus(`Failed to save settings: ${error.message}`, 'error');
-    return false;
   }
 }
 
 /**
- * Save a new forecast horizon without opening the settings panel. It goes
- * through the full settings save so the list is fetched again with the
- * projected bills the new horizon covers. A refused save puts the setting
- * back, since the list reads the horizon from this input.
+ * Save a new forecast horizon without opening the settings panel. Only the
+ * horizon is sent: the panel's other controls may hold choices the user has
+ * not saved, and the API keeps every setting it is not sent.
  *
  * @param {number} days
- * @returns {Promise<boolean>} True when the API accepted it.
+ * @returns {Promise<boolean>} True when the API accepted it. The list is
+ *   then fetched again; a failed fetch does not undo the save.
  */
 async function saveForecastHorizonDays(days) {
-  const horizonInput = document.getElementById('bills-future-days');
-  const previousValue = horizonInput.value;
-  horizonInput.value = String(_parseForecastHorizonDays(days));
-  const saved = await saveSettings();
-  if (!saved) {
-    horizonInput.value = previousValue;
-    _refreshDateFilterWindowForForecastHorizon();
+  const horizonDays = _parseForecastHorizonDays(days);
+
+  try {
+    showStatus('Saving forecast...', 'info');
+    const response = await authenticatedFetch(`${BACKEND_URL}/api/transactions/transaction_viewer_settings`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ bills_future_days: horizonDays })
+    });
+
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error || 'Failed to save the forecast');
+    }
+  } catch (error) {
+    console.error('Error saving forecast horizon:', error);
+    showStatus(`Failed to save the forecast: ${error.message}`, 'error');
+    return false;
   }
-  return saved;
+
+  // The list reads the horizon from this input, so it changes only once
+  // the API holds the new value.
+  document.getElementById('bills-future-days').value = String(horizonDays);
+  _refreshDateFilterWindowForForecastHorizon();
+
+  try {
+    // The API builds the projected bill rows from the saved horizon.
+    await fetchAllTransactions(true);
+    clearStatus();
+  } catch (error) {
+    console.error('Error refreshing transactions after a forecast change:', error);
+    showStatus('Forecast saved, but the list could not be refreshed. Reload the page.', 'error');
+  }
+  return true;
 }
 
 async function loadSettings() {

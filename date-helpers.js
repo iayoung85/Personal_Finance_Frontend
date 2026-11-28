@@ -297,6 +297,34 @@ function parseDateInput(rawInput) {
   return null;
 }
 
+// How far ahead a month and day may fall next year and still be read as
+// next year when the user has not typed a year.
+const UPCOMING_YEAR_WINDOW_DAYS = 90;
+
+/**
+ * The year a typed month and day most likely mean when no year was typed.
+ * A date that has already passed this year, and comes round again within
+ * the window, is read as next year: in late November, "01/15" is the
+ * coming January, not the one ten months back.
+ *
+ * @param {number} month - 1 to 12.
+ * @param {number} day - Day of the month.
+ * @param {Date} today - The current date.
+ * @param {number} [windowDays=UPCOMING_YEAR_WINDOW_DAYS]
+ * @returns {number} This year or next year.
+ */
+function yearForUpcomingDate(month, day, today, windowDays = UPCOMING_YEAR_WINDOW_DAYS) {
+  const thisYear = today.getFullYear();
+  const todayStart = new Date(thisYear, today.getMonth(), today.getDate());
+  const dateThisYear = new Date(thisYear, month - 1, day);
+  if (dateThisYear >= todayStart) return thisYear;
+
+  const dateNextYear = new Date(thisYear + 1, month - 1, day);
+  const millisecondsPerDay = 24 * 60 * 60 * 1000;
+  const daysAhead = Math.round((dateNextYear - todayStart) / millisecondsPerDay);
+  return daysAhead <= windowDays ? thisYear + 1 : thisYear;
+}
+
 // ── Segmented Date Input ──────────────────────────────────────
 //
 // Arrow-key-friendly date entry. Two layouts share the same
@@ -410,6 +438,25 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
   let digitBuffer   = '';
   let parts = { month: 0, day: 0, year: 0 };
 
+  // A field for a new row starts on today's date, so a month and day typed
+  // for early next year would keep this year. The year follows the typed
+  // month and day until the user sets a year themselves.
+  const prefersUpcomingYear = options.preferUpcomingYear === true
+    || inputEl.dataset.preferUpcomingYear === 'true';
+  let monthOrDayEdited = false;
+  let yearSetByUser = false;
+
+  function _noteSegmentEdited(segmentType) {
+    if (segmentType === 'year') yearSetByUser = true;
+    else monthOrDayEdited = true;
+  }
+
+  function _applyUpcomingYear() {
+    if (!prefersUpcomingYear || yearSetByUser || !monthOrDayEdited) return;
+    if (!parts.month || !parts.day) return;
+    parts.year = yearForUpcomingDate(parts.month, parts.day, new Date());
+  }
+
   function _normalizeISOValue(isoValue) {
     if (typeof options.normalizeISOValue !== 'function') return isoValue;
     return options.normalizeISOValue(isoValue) || isoValue;
@@ -493,6 +540,7 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
   /** Move to a different segment, committing pending digits first. */
   function _moveTo(newSegment) {
     _commitBuffer();
+    _applyUpcomingYear();
     activeSegment = Math.max(0, Math.min(2, newSegment));
     digitBuffer = '';
     _render();
@@ -540,6 +588,7 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
       event.preventDefault();
     } else if (key === 'Enter') {
       _commitBuffer();
+      _applyUpcomingYear();
       _render();
       inputEl.blur();
       return;
@@ -580,6 +629,7 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
 
       const direction = key === 'ArrowUp' ? 1 : -1;
       const type = _activeType();
+      _noteSegmentEdited(type);
 
       if (type === 'month') {
         parts.month += direction;
@@ -602,6 +652,7 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
     if (key === 'Backspace' || key === 'Delete') {
       digitBuffer = '';
       const type = _activeType();
+      _noteSegmentEdited(type);
       if (type === 'month')    parts.month = 1;
       else if (type === 'day') parts.day = 1;
       else                     parts.year = new Date().getFullYear();
@@ -614,6 +665,7 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
       digitBuffer += key;
       const maxDigits = _maxDigitsForSegment();
       const type = _activeType();
+      _noteSegmentEdited(type);
 
       if (type === 'month') {
         const tentativeMonth = parseInt(digitBuffer, 10);
@@ -680,6 +732,7 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
   //    display the user's preferred format visually ──
   inputEl.addEventListener('blur', () => {
     _commitBuffer();
+    _applyUpcomingYear();
     parts.day = _clampDay(parts.day, parts.month, parts.year);
     _syncISOValueFromParts({ normalize: true, reason: 'blur' });
     inputEl.value = buildDisplay(parts.month, parts.day, parts.year);
@@ -692,6 +745,7 @@ function _wireSegmentedDateInput(inputEl, layout, options = {}) {
     const pasted = (event.clipboardData || window.clipboardData).getData('text');
     const parsed = parseDateInput(pasted);
     if (parsed && !Number.isNaN(parsed.getTime())) {
+      yearSetByUser = true;
       parts = {
         year:  parsed.getFullYear(),
         month: parsed.getMonth() + 1,

@@ -155,7 +155,7 @@ function openAddManualTransactionModal() {
         </div>
         <div>
           <label style="display: block; font-weight: 500; margin-bottom: 6px;">Date *</label>
-          <input id="manual-txn-date" type="text" value="${today}" class="modal-input date-input">
+          <input id="manual-txn-date" type="text" value="${today}" class="modal-input date-input" data-prefer-upcoming-year="true">
         </div>
       </div>
 
@@ -322,13 +322,24 @@ function openEditManualTransactionModal(transactionId) {
     </div>
   `;
 
+  const modalActions = [
+    { label: 'Cancel', className: 'secondary', onClick: closeModal },
+    { label: 'Save Changes', onClick: () => _updateManualTransaction(transactionId, txn.account_id) }
+  ];
+  // The panel can be opened for a row the list is not drawing, which has
+  // no right-click menu to delete it from.
+  if (canDeleteRow(getTransactionType(txn))) {
+    modalActions.unshift({
+      label: 'Delete',
+      className: 'secondary modal-delete-action',
+      onClick: () => _deleteFromEditModal(transactionId),
+    });
+  }
+
   openModal({
     title: 'Edit Transaction',
     body: formHtml,
-    actions: [
-      { label: 'Cancel', className: 'secondary', onClick: closeModal },
-      { label: 'Save Changes', onClick: () => _updateManualTransaction(transactionId, txn.account_id) }
-    ]
+    actions: modalActions
   });
 
   setTimeout(() => {
@@ -925,6 +936,16 @@ async function saveManualTransaction() {
 /**
  * Delete a manual transaction via API
  */
+/**
+ * Delete the row the edit panel is showing, after the user confirms.
+ * @param {string} transactionId
+ */
+function _deleteFromEditModal(transactionId) {
+  if (!confirm('Delete this transaction permanently?')) return;
+  closeModal();
+  deleteManualTransaction(transactionId);
+}
+
 async function deleteManualTransaction(manualTransactionId) {
   try {
     const response = await authenticatedFetch(
@@ -1265,7 +1286,11 @@ function _expandDateFiltersForTransaction(txnDate, options = {}) {
     didExpand = true;
   }
 
-  if (!currentEnd || txnDate > currentEnd) {
+  // A row past the forecast stays out of the list whatever the range says,
+  // so widening the range to it would show nothing and would cut later
+  // hidden rows out of the count the list gives of them.
+  const isPastForecast = txnDate > _futureEndDateStr();
+  if (!isPastForecast && (!currentEnd || txnDate > currentEnd)) {
     endInput.value = txnDate;
     didExpand = true;
   }

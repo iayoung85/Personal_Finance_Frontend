@@ -297,6 +297,23 @@ const SPLITTABLE_TYPES = new Set([
   TXN_TYPE.MANUAL_MISSING,
 ]);
 
+// Rows the user made and may delete outright. A matched or orphaned manual
+// row is resolved through its match, and a virtual bill row is skipped.
+const DELETABLE_TYPES = new Set([
+  TXN_TYPE.MANUAL_CLEARED,
+  TXN_TYPE.MANUAL_FUTURE,
+  TXN_TYPE.PLAID_CONVERTED,
+]);
+
+/**
+ * Return true if the row offers Delete, in its menu and its edit panel.
+ * @param {string} txnType - A TXN_TYPE value.
+ * @returns {boolean}
+ */
+function canDeleteRow(txnType) {
+  return DELETABLE_TYPES.has(txnType);
+}
+
 /**
  * Return true if the transaction type is system-generated bookkeeping.
  * @param {string} txnType - A TXN_TYPE value.
