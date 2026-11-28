@@ -791,7 +791,9 @@ function renderAccountsSidebar() {
     const hiddenTotal = sumAccountBalances(hiddenAccounts);
     const hiddenTotalStr = formatSidebarCurrency(hiddenTotal);
     const hiddenTotalClass = hiddenTotal < 0 ? 'sidebar-account-balance-negative' : 'sidebar-account-balance';
-    const toggleClass = _showHiddenAccounts ? 'expanded' : '';
+    const hiddenGroupOpen = _isHiddenGroupOpen(
+      _showHiddenAccounts, selectedAccountMode, selectedAccountId, hiddenAccounts);
+    const toggleClass = hiddenGroupOpen ? 'expanded' : '';
     // Hidden accounts are collapsed by default, so their unreviewed rows need
     // a count on the header or they sit unseen.
     const hiddenUnreviewedCount = hiddenAccounts.reduce(
@@ -800,30 +802,15 @@ function renderAccountsSidebar() {
       hiddenUnreviewedCount, 'margin-left: 6px; vertical-align: middle;');
     html += `
       <div class="sidebar-hidden-toggle ${toggleClass}" onclick="_toggleHiddenAccountsView()">
-        <span>${_showHiddenAccounts ? '▾' : '▸'} Hidden Accounts (${hiddenAccounts.length})</span>${hiddenUnreviewedBadge}
+        <span>${hiddenGroupOpen ? '▾' : '▸'} Hidden Accounts (${hiddenAccounts.length})</span>${hiddenUnreviewedBadge}
         <span class="${hiddenTotalClass}" style="margin-left: auto; font-size: 12px;">${hiddenTotalStr}</span>
       </div>
     `;
 
-    if (_showHiddenAccounts) {
+    if (hiddenGroupOpen) {
       html += '<div class="sidebar-hidden-list">';
       hiddenAccounts.forEach(acc => {
-        const displayName = _buildAccountDisplayName(acc);
-        const accBalance = acc.current_balance || 0;
-        const accBalanceStr = accBalance !== 0 ? formatSidebarCurrency(accBalance) : '';
-        const accBalanceClass = accBalance < 0 ? 'sidebar-account-balance-negative' : 'sidebar-account-balance';
-        html += `
-          <div class="sidebar-hidden-account-item"
-               oncontextmenu="event.preventDefault(); _showAccountContextMenu(event, '${acc.account_id}', true)">
-            <span class="sidebar-hidden-account-name" title="${displayName}">${displayName}</span>
-            ${_unreviewedBadgeHtml(_getUnreviewedCountForAccount(acc.account_id), 'margin-left: 6px;')}
-            ${accBalanceStr ? `<span class="${accBalanceClass}" style="font-size: 12px; white-space: nowrap; margin-left: 8px;">${accBalanceStr}</span>` : ''}
-            <button class="sidebar-unhide-btn" title="Unhide account"
-                    onclick="event.stopPropagation(); _unhideAccount('${acc.account_id}')">
-              Unhide
-            </button>
-          </div>
-        `;
+        html += _renderHiddenAccountRow(acc, formatSidebarCurrency);
       });
       html += '</div>';
     }
@@ -923,6 +910,55 @@ function _renderSidebarAccountItem(acc, formatSidebarCurrency) {
       <div class="${balanceColorClass} sidebar-balance-cell">${mismatchDot}${balanceStr}</div>
     </div>
   `;
+}
+
+// ─── Hidden account rows ─────────────────────────────────────
+
+/**
+ * Whether the Hidden Accounts group is drawn open. A selected hidden account
+ * forces it open so the table never narrows to an account the sidebar hides;
+ * otherwise the header toggle decides.
+ * @param {boolean} manualOpen - the header toggle's state
+ * @param {string} mode - selectedAccountMode ('all' or 'single')
+ * @param {string|null} selectedId - selectedAccountId
+ * @param {Array<{account_id: string}>} hiddenAccounts
+ * @returns {boolean}
+ */
+function _isHiddenGroupOpen(manualOpen, mode, selectedId, hiddenAccounts) {
+  if (manualOpen) return true;
+  if (mode !== 'single' || !selectedId) return false;
+  return hiddenAccounts.some(acc => acc.account_id === selectedId);
+}
+
+/**
+ * One clickable row of the Hidden Accounts group. A click selects the account
+ * through the same selectAccount call a visible row makes; the Unhide button
+ * stops its click so unhiding never moves the selection.
+ * @param {object} acc - a hidden account
+ * @param {function(number): string} formatSidebarCurrency
+ * @returns {string} row markup
+ */
+function _renderHiddenAccountRow(acc, formatSidebarCurrency) {
+  const displayName = _buildAccountDisplayName(acc);
+  const accBalance = acc.current_balance || 0;
+  const accBalanceStr = accBalance !== 0 ? formatSidebarCurrency(accBalance) : '';
+  const accBalanceClass = accBalance < 0 ? 'sidebar-account-balance-negative' : 'sidebar-account-balance';
+  const isSelected = selectedAccountMode === 'single' && selectedAccountId === acc.account_id;
+  const selectedClass = isSelected ? ' selected' : '';
+  return `
+          <div class="sidebar-hidden-account-item${selectedClass}"
+               data-account-id="${acc.account_id}"
+               onclick="selectAccount('${acc.account_id}', true)"
+               oncontextmenu="event.preventDefault(); _showAccountContextMenu(event, '${acc.account_id}', true)">
+            <span class="sidebar-hidden-account-name" title="${displayName}">${displayName}</span>
+            ${_unreviewedBadgeHtml(_getUnreviewedCountForAccount(acc.account_id), 'margin-left: 6px;')}
+            ${accBalanceStr ? `<span class="${accBalanceClass}" style="font-size: 12px; white-space: nowrap; margin-left: 8px;">${accBalanceStr}</span>` : ''}
+            <button class="sidebar-unhide-btn" title="Unhide account"
+                    onclick="event.stopPropagation(); _unhideAccount('${acc.account_id}')">
+              Unhide
+            </button>
+          </div>
+        `;
 }
 
 // ─── Account Sidebar Context Menu ────────────────────────────

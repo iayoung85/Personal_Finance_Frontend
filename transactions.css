@@ -249,7 +249,8 @@ body[data-nav-mode="collapsed"] .page-header {
   outline-offset: 1px;
 }
 
-.sidebar-account-item.selected {
+.sidebar-account-item.selected,
+.sidebar-hidden-account-item.selected {
   background: var(--bg-selected);
   border-color: var(--accent-primary);
   font-weight: 500;
@@ -474,7 +475,12 @@ body[data-nav-mode="collapsed"] .page-header {
   border: 1px solid transparent;
   border-radius: 3px;
   opacity: 0.7;
+  cursor: pointer;
   transition: opacity 0.15s;
+}
+
+.sidebar-hidden-account-item.selected {
+  opacity: 1;
 }
 
 .sidebar-hidden-account-item:hover {
