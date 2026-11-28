@@ -159,6 +159,9 @@ async function apiCreateAccount(payload) {
 
 /**
  * Update account fields (custom_name, account_category, account_subcategory, is_archived, notes, currency).
+ * With `is_archived`, the response also carries `unlinked_transfers`,
+ * `catch_all_label` and `bank_unarchived`. A refusal throws with its body on
+ * `payload`.
  */
 async function apiUpdateAccount(accountId, fields) {
   const response = await authenticatedFetch(`${BACKEND_URL}/api/accounts/${accountId}`, {
@@ -166,23 +169,41 @@ async function apiUpdateAccount(accountId, fields) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(fields)
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || 'Failed to update account');
+    throw _apiRefusalError(data, 'Failed to update account');
   }
   return data;
 }
 
 /**
- * Soft-delete (archive) an account.
+ * An Error carrying the API's sentence, with the whole 400 body on
+ * `payload` so a caller can redraw from a refusal's named fields.
+ * @param {object} data The parsed error body.
+ * @param {string} fallback Shown when the body has no `error`.
+ * @returns {Error}
  */
-async function apiArchiveAccount(accountId) {
-  const response = await authenticatedFetch(`${BACKEND_URL}/api/accounts/${accountId}`, {
-    method: 'DELETE'
-  });
-  const data = await response.json();
+function _apiRefusalError(data, fallback) {
+  const refusalError = new Error((data && data.error) || fallback);
+  refusalError.payload = data || null;
+  return refusalError;
+}
+
+/**
+ * What archiving an account or bank will do, or for an archived one what
+ * unarchiving will. Writes nothing.
+ * @param {string} scope 'account' or 'bank'.
+ * @param {string} subjectId The account or bank id.
+ * @returns {Promise<object>} The preview body.
+ */
+async function apiFetchArchivePreview(scope, subjectId) {
+  const path = scope === 'bank'
+    ? `/api/accounts/banks/${encodeURIComponent(subjectId)}/archive-preview`
+    : `/api/accounts/${encodeURIComponent(subjectId)}/archive-preview`;
+  const response = await authenticatedFetch(`${BACKEND_URL}${path}`);
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || 'Failed to archive account');
+    throw new Error(data.error || 'Could not load what this will change.');
   }
   return data;
 }
@@ -229,7 +250,7 @@ async function apiResetAccount(accountId, openingBalance = null, openingBalanceD
 
 /**
  * Hard-delete an account and all its transactions, history, snapshots.
- * Blocked for Plaid-linked accounts — archive or convert to manual first.
+ * Refused for a Plaid-linked account.
  */
 async function apiHardDeleteAccount(accountId) {
   const response = await authenticatedFetch(
@@ -312,22 +333,6 @@ async function apiTransitionToInvestment(accountId, subcategory = 'brokerage') {
   return data;
 }
 
-/**
- * Unlink a single linked account from Plaid sync, reset its data, and archive it.
- * The parent bank stays linked — only this account is disconnected.
- */
-async function apiUnlinkAndArchiveAccount(accountId) {
-  const response = await authenticatedFetch(
-    `${BACKEND_URL}/api/accounts/${accountId}/unlink-archive`,
-    { method: 'POST' }
-  );
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || 'Failed to unlink and archive account');
-  }
-  return data;
-}
-
 // ── Bank Mutations ───────────────────────────────────────────
 
 /**
@@ -384,17 +389,17 @@ async function apiUpdateBank(bankId, fields) {
 }
 
 /**
- * Archive a bank (and cascade to all child accounts).
- * For Plaid-linked banks this converts to manual first.
+ * Archive a bank and every account under it. A Plaid connection stays
+ * connected. A refusal throws with its body on `payload`.
  */
 async function apiArchiveBank(bankId) {
   const response = await authenticatedFetch(
     `${BACKEND_URL}/api/accounts/banks/${bankId}?mode=archive`,
     { method: 'DELETE' }
   );
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || 'Failed to archive bank');
+    throw _apiRefusalError(data, 'Failed to archive bank');
   }
   return data;
 }
@@ -415,16 +420,17 @@ async function apiHardDeleteBank(bankId) {
 }
 
 /**
- * Unarchive a bank and all its child accounts.
+ * Unarchive a bank and all its child accounts. A refusal throws with its
+ * body on `payload`.
  */
 async function apiUnarchiveBank(bankId) {
   const response = await authenticatedFetch(
     `${BACKEND_URL}/api/accounts/banks/${bankId}/unarchive`,
     { method: 'POST' }
   );
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || 'Failed to unarchive bank');
+    throw _apiRefusalError(data, 'Failed to unarchive bank');
   }
   return data;
 }

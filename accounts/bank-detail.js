@@ -257,25 +257,24 @@ function _buildBankActions(bank) {
   }
 
   // ── Archive / Unarchive Bank ──
+  // Both open the archive dialog, which says what will change before it is sent.
   if (bank.is_archived) {
     actions += _actionItem(
       'Unarchive Bank',
-      'Restore this bank and all its accounts to active views. Does not change connection status.',
-      `<button class="btn-action" onclick="unarchiveBank('${bank.bank_id}')">Unarchive</button>`,
+      'Bring this bank and every account under it back into your books.',
+      `<button class="btn-action" onclick="openArchiveDialog(ARCHIVE_SCOPE_BANK, '${bank.bank_id}')">Unarchive</button>`,
       'info-unarchive-bank',
-      'Flips is_archived=false on the bank and all its child accounts. A converted bank stays converted — this is a visibility toggle only.'
+      'Shows what comes back first, account by account. Every account under the bank comes back, including any archived on its own before. The connection status does not change.'
     );
   } else {
     actions += _actionItem(
       'Archive Bank',
-      bank.connection_status === 'linked'
-        ? 'Converts to manual first (stops Plaid billing), then archives the bank and all accounts.'
-        : 'Hides the bank and all its accounts from active views. All data is preserved.',
-      `<button class="btn-warn btn-sm" onclick="archiveBank('${bank.bank_id}', '${_escapeAttr(buildBankDisplayName(bank))}')">Archive</button>`,
+      'For a bank that is not yours. It and all its accounts leave every list, report, total and alert. Data is kept.',
+      `<button class="btn-warn btn-sm" onclick="openArchiveDialog(ARCHIVE_SCOPE_BANK, '${bank.bank_id}')">Archive</button>`,
       'info-archive-bank',
       bank.connection_status === 'linked'
-        ? 'Archiving a linked bank automatically converts it to manual first (Plaid billing stops). The bank and all child accounts become hidden from dashboard, transactions, and investments. Data is fully preserved. Reversible via Unarchive.'
-        : 'Hides the bank and all its accounts from dashboard, transactions, and investments. All data is preserved. Reversible via Unarchive.'
+        ? 'Shows what will change first, account by account. The bank stays connected to Plaid and keeps syncing out of sight, so its monthly fee continues; to stop it, disconnect the bank first. Transfers with your other accounts are unlinked, which you agree to account by account. An active bill on any of its accounts blocks it.'
+        : 'Shows what will change first, account by account. Transfers with your other accounts are unlinked, which you agree to account by account. An active bill on any of its accounts blocks it.'
     );
   }
 
@@ -285,7 +284,7 @@ function _buildBankActions(bank) {
     'Permanently removes this bank, all accounts, all transactions, and all balance data. Irreversible.',
     `<button class="btn-danger btn-sm" onclick="hardDeleteBank('${bank.bank_id}', '${_escapeAttr(buildBankDisplayName(bank))}')">Delete</button>`,
     'info-delete-bank',
-    'This is the nuclear option — permanently destroys the bank, every account under it, all their transactions, balance history, and snapshots. You will need to type the bank name to confirm. This action cannot be undone.'
+    'This is the nuclear option — permanently destroys the bank, every account under it, all their transactions, balance history, and snapshots. This action cannot be undone.'
   );
 
   return actions;
@@ -324,41 +323,6 @@ function convertBankToManual(bankId, bankDisplayName) {
     },
     { buttonLabel: 'Convert to Manual', buttonClass: 'btn-warn' }
   );
-}
-
-function archiveBank(bankId, bankDisplayName) {
-  const linkedNote = banksCache.find(bankItem => bankItem.bank_id === bankId)?.connection_status === 'linked'
-    ? ' Since this bank is Plaid-linked, it will be converted to manual first (billing stops).'
-    : '';
-
-  openConfirmModal(
-    'Archive Bank',
-    `This will archive "${bankDisplayName}" and all its accounts.${linkedNote} Data is fully preserved. You can unarchive at any time.`,
-    async () => {
-      try {
-        showToast('Archiving bank…', 'info');
-        await apiArchiveBank(bankId);
-        showToast('Bank archived', 'success');
-        selectedBankId = null;
-        selectedAccountId = null;
-        await reloadAndReselect();
-      } catch (archiveError) {
-        showToast(`Failed to archive: ${archiveError.message}`, 'error');
-      }
-    },
-    { buttonLabel: 'Archive', buttonClass: 'btn-warn' }
-  );
-}
-
-async function unarchiveBank(bankId) {
-  try {
-    showToast('Unarchiving bank…', 'info');
-    await apiUnarchiveBank(bankId);
-    showToast('Bank unarchived', 'success');
-    await reloadAndReselect();
-  } catch (unarchiveError) {
-    showToast(`Failed to unarchive: ${unarchiveError.message}`, 'error');
-  }
 }
 
 function hardDeleteBank(bankId, bankDisplayName) {

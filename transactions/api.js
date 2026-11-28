@@ -884,10 +884,22 @@ function _sortTransactionsInPlace() {
  *
  * Falls back to a full fetchAllTransactions(true) when accountId is
  * falsy (e.g. multi-account operations like Approve All Matches).
+ *
+ * An account the page does not hold gets one accounts reload; if it is
+ * still absent (an archived account, which the accounts list leaves out),
+ * its rows are never requested (accountRefreshStep).
  */
 async function refreshAccountTransactions(accountId) {
-  if (!accountId) {
+  var step = accountRefreshStep(accounts, accountId, false);
+  if (step === 'full') {
     await fetchAllTransactions(true);
+    return;
+  }
+  if (step === 'reload') {
+    await loadAccounts({ quiet: true });
+    step = accountRefreshStep(accounts, accountId, true);
+  }
+  if (step === 'skip') {
     return;
   }
 

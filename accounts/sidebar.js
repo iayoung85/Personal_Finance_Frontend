@@ -57,12 +57,13 @@ function _renderBankList() {
 
   // Archived banks (collapsible group)
   if (archivedBanks.length > 0) {
+    const expanded = archivedBanksExpanded;
     html += `
       <div class="sidebar-archived-group">
         <div class="sidebar-archived-toggle" onclick="toggleArchivedBanks()">
-          ▸ Archived (${archivedBanks.length})
+          ${expanded ? '▾' : '▸'} Archived (${archivedBanks.length})
         </div>
-        <div class="sidebar-archived-items" id="archived-banks-list">
+        <div class="sidebar-archived-items${expanded ? ' expanded' : ''}" id="archived-banks-list">
     `;
     for (const bank of archivedBanks) {
       html += _renderBankListItem(bank, true);
@@ -138,14 +139,15 @@ function _renderAccountList() {
     html += _renderAccountListItem(account);
   }
 
-  // Archived accounts under archived banks
+  // Archived accounts, and accounts under archived banks
   if (archivedAccounts.length > 0) {
+    const expanded = archivedAccountsExpanded;
     html += `
       <div class="sidebar-archived-group">
         <div class="sidebar-archived-toggle" onclick="toggleArchivedAccounts()">
-          ▸ Archived (${archivedAccounts.length})
+          ${expanded ? '▾' : '▸'} Archived (${archivedAccounts.length})
         </div>
-        <div class="sidebar-archived-items" id="archived-accounts-list">
+        <div class="sidebar-archived-items${expanded ? ' expanded' : ''}" id="archived-accounts-list">
     `;
     for (const account of archivedAccounts) {
       html += _renderAccountListItem(account, true);
@@ -322,25 +324,13 @@ function toggleSidebar() {
 }
 
 function toggleArchivedBanks() {
-  const list = document.getElementById('archived-banks-list');
-  if (list) list.classList.toggle('expanded');
-  const toggleBtn = list?.previousElementSibling;
-  if (toggleBtn) {
-    toggleBtn.textContent = list.classList.contains('expanded')
-      ? `▾ Archived (${list.children.length})`
-      : `▸ Archived (${list.children.length})`;
-  }
+  archivedBanksExpanded = !archivedBanksExpanded;
+  renderSidebar();
 }
 
 function toggleArchivedAccounts() {
-  const list = document.getElementById('archived-accounts-list');
-  if (list) list.classList.toggle('expanded');
-  const toggleBtn = list?.previousElementSibling;
-  if (toggleBtn) {
-    toggleBtn.textContent = list.classList.contains('expanded')
-      ? `▾ Archived (${list.children.length})`
-      : `▸ Archived (${list.children.length})`;
-  }
+  archivedAccountsExpanded = !archivedAccountsExpanded;
+  renderSidebar();
 }
 
 // ── HTML Escaping ────────────────────────────────────────────

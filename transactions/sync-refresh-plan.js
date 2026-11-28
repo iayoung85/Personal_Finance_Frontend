@@ -29,3 +29,27 @@ function balanceRefreshAfterSync(syncData, selectedAccountMode, selectedAccountI
     reloadAccounts: true,
   };
 }
+
+/**
+ * Decide the next step of refreshing one account's rows.
+ *
+ * The page holds only the accounts `GET /api/accounts` lists, and that list
+ * leaves archived accounts out. An account the page does not hold may be one
+ * created since the last load, so the accounts are reloaded once; if it is
+ * still absent it is archived (or gone), and its rows are never asked for,
+ * since they belong in no view of the user's.
+ *
+ * @param {Array<{account_id: string}>} heldAccounts The page's accounts.
+ * @param {string|null} accountId The account to refresh; falsy means all.
+ * @param {boolean} accountsReloaded True once the accounts were reloaded for this refresh.
+ * @returns {'full'|'fetch'|'reload'|'skip'} full: fetch every row; fetch:
+ *   fetch this account's rows; reload: reload the accounts, then ask again;
+ *   skip: leave this account alone.
+ */
+function accountRefreshStep(heldAccounts, accountId, accountsReloaded) {
+  if (!accountId) return 'full';
+  const held = Array.isArray(heldAccounts)
+    && heldAccounts.some(account => account && account.account_id === accountId);
+  if (held) return 'fetch';
+  return accountsReloaded ? 'skip' : 'reload';
+}

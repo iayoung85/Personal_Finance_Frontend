@@ -390,6 +390,29 @@
 
 /* Bill modal styles moved to bill-modal.css (shared with transactions page) */
 
+.bill-activation-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border: 1px solid var(--color-warning-border);
+  cursor: help;
+  white-space: nowrap;
+}
+.bill-action-disabled {
+  display: inline-flex;
+  cursor: not-allowed;
+}
+.bill-action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .bill-category-warning {
   color: var(--color-warning);
   cursor: help;

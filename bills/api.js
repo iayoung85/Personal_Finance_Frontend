@@ -5,6 +5,20 @@
 // and BACKEND_URL globals provided by config-helpers.js / config.js.
 // ============================================================
 
+/**
+ * An Error carrying the API's sentence, with the reason code on `reason`
+ * (for example `bill_account_archived`), so the page can show the server's
+ * sentence as it is.
+ * @param {object} errorData The parsed error body.
+ * @param {string} fallback Shown when the body has no `error`.
+ * @returns {Error}
+ */
+function _billApiError(errorData, fallback) {
+  const apiError = new Error((errorData && errorData.error) || fallback);
+  apiError.reason = (errorData && errorData.reason) || null;
+  return apiError;
+}
+
 async function fetchBills() {
   const response = await authenticatedFetch(`${BACKEND_URL}/api/bills/?upcoming=10`);
   if (!response.ok) {
@@ -78,7 +92,7 @@ async function apiCreateBill(billData) {
   });
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to create bill');
+    throw _billApiError(errorData, 'Failed to create bill');
   }
   return response.json();
 }
@@ -91,7 +105,7 @@ async function apiUpdateBill(billId, billData) {
   });
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to update bill');
+    throw _billApiError(errorData, 'Failed to update bill');
   }
   return response.json();
 }
@@ -113,7 +127,7 @@ async function apiToggleBill(billId) {
   });
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to toggle bill');
+    throw _billApiError(errorData, 'Failed to toggle bill');
   }
   return response.json();
 }

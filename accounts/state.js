@@ -19,6 +19,10 @@ let selectedBankId = null;    // null = "All Banks"
 let selectedAccountId = null; // null = no account selected
 let sidebarFilterText = '';   // Current text in the search/filter bar
 let showArchivedAccounts = false; // Controls sidebar visibility of archived banks & accounts
+// Whether each column's Archived group is open. Kept here so a redraw of
+// the sidebar does not fold a group the user opened.
+let archivedBanksExpanded = false;
+let archivedAccountsExpanded = false;
 
 // Pending confirmation action (used by confirm modal)
 let pendingConfirmAction = null;

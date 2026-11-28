@@ -511,6 +511,16 @@ function _renderBillRow(bill) {
   const destAccount = bill.transfer_account_name ? escapeHtml(bill.transfer_account_name) : '';
   const rowClass = bill.is_active ? '' : 'bill-inactive';
   const toggleLabel = bill.is_active ? 'Pause' : 'Resume';
+  const activationMarker = billActivationMarker(bill);
+  const activationReason = activationMarker ? escapeHtml(activationMarker.reason).replace(/"/g, '&quot;') : '';
+  const activationBadge = activationMarker
+    ? ` <span class="bill-activation-badge" title="${activationReason}">${escapeHtml(activationMarker.label)}</span>`
+    : '';
+  // A disabled button shows no tooltip in some browsers, so the reason
+  // sits on a wrapper around it.
+  const toggleButton = activationMarker && activationMarker.toggleDisabled
+    ? `<span class="bill-action-disabled" title="${activationReason}"><button class="bill-action-btn toggle-active" disabled aria-label="${toggleLabel}: ${activationReason}">▶️</button></span>`
+    : `<button class="bill-action-btn toggle-active" onclick="toggleBill('${bill.bill_id}')" title="${toggleLabel}">${bill.is_active ? '⏸' : '▶️'}</button>`;
 
   const importantCell = bill.is_important
     ? '<span title="Important bill" style="color:#e67e22;font-size:16px;">★</span>'
@@ -520,7 +530,7 @@ function _renderBillRow(bill) {
     <td>${nextDate}</td>
     <td style="text-align:center;">${importantCell}</td>
     <td>${dirBadge}</td>
-    <td>${escapeHtml(bill.description)}${variableNote}${autoPayNote}</td>
+    <td>${escapeHtml(bill.description)}${variableNote}${autoPayNote}${activationBadge}</td>
     <td class="${amountClass}">${amountDisplay}</td>
     <td>${freqLabel}${intervalNote}</td>
     <td style="font-size:12px;">${accountName}</td>
@@ -530,7 +540,7 @@ function _renderBillRow(bill) {
     <td style="font-size:12px;">${destBank}</td>
     <td style="white-space:nowrap;">
       <button class="bill-action-btn" onclick="openBillModal('${bill.bill_id}')" title="Edit">✏️</button>
-      <button class="bill-action-btn toggle-active" onclick="toggleBill('${bill.bill_id}')" title="${toggleLabel}">${bill.is_active ? '⏸' : '▶️'}</button>
+      ${toggleButton}
       <button class="bill-action-btn delete" onclick="deleteBill('${bill.bill_id}')" title="Delete">🗑️</button>
     </td>
   </tr>`;
@@ -684,7 +694,11 @@ async function toggleBill(billId) {
     await reloadBills();
     setTimeout(clearStatus, 2000);
   } catch (toggleError) {
-    showStatus(`Failed to toggle bill: ${toggleError.message}`, 'error');
+    // An archived account's refusal is a whole sentence that says what to do.
+    const message = toggleError.reason === 'bill_account_archived'
+      ? toggleError.message
+      : `Failed to toggle bill: ${toggleError.message}`;
+    showStatus(message, 'error');
   }
 }
 

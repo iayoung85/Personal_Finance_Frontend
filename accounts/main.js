@@ -82,6 +82,10 @@ async function reloadAndReselect() {
         selectedBankId = null;
         renderEmptyMainContent();
       }
+    } else {
+      // Nothing is selected (a delete cleared it): drop whatever the pane
+      // was showing rather than leave a bank or account that has changed.
+      renderEmptyMainContent();
     }
   } catch (reloadError) {
     showToast(`Failed to reload: ${reloadError.message}`, 'error');

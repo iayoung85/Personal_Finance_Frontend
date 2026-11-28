@@ -270,21 +270,22 @@ function _buildAccountActions(account) {
   }
 
   // ── Archive / Unarchive ──
+  // Both open the archive dialog, which says what will change before it is sent.
   if (account.is_archived) {
     actions += _actionItem(
       'Unarchive Account',
-      'Restore this account to all active views (dashboard, transactions, investments).',
-      `<button class="btn-action" onclick="unarchiveAccount('${account.account_id}')">Unarchive</button>`,
+      'Bring this account back into your books: the transactions list, reports, Budget, alerts and net worth.',
+      `<button class="btn-action" onclick="openArchiveDialog(ARCHIVE_SCOPE_ACCOUNT, '${account.account_id}')">Unarchive</button>`,
       'info-unarchive',
-      'Removes the archived state. The account reappears in dashboard totals and the transactions sidebar. Reversible.'
+      'Shows what comes back first: the transactions, how many are unreviewed or on your catch-all category, and any transfers that will be unlinked. If the bank is archived, it comes back with this account and its other accounts stay archived.'
     );
   } else {
     actions += _actionItem(
       'Archive Account',
-      'Hide from dashboard, transactions, and investments. Data is fully preserved.',
-      `<button class="btn-warn btn-sm" onclick="archiveAccount('${account.account_id}')">Archive</button>`,
+      'For an account that is not yours. It leaves every list, report, total and alert. Its data is kept.',
+      `<button class="btn-warn btn-sm" onclick="openArchiveDialog(ARCHIVE_SCOPE_ACCOUNT, '${account.account_id}')">Archive</button>`,
       'info-archive',
-      'Archived accounts are hidden from active views but data is fully preserved. If the parent bank is Plaid-linked, syncing continues in the background so data stays fresh. Reversible via Unarchive.'
+      'Shows what will change first: the transactions that leave your reports and Budget, the balance that leaves net worth, and any transfers with your own accounts that will be unlinked, which you agree to account by account. A connected account keeps syncing out of sight. An active bill that uses the account blocks it.'
     );
   }
 
@@ -299,28 +300,24 @@ function _buildAccountActions(account) {
     'For Plaid accounts: deletes transaction history, resets sync cursor, and re-derives opening balance on next sync. For manual accounts: deletes all transactions and prompts for a new opening balance. Requires confirmation.'
   );
 
-  // ── Delete Account / Unlink & Archive ──
+  // ── Delete Account ──
+  // The API refuses to delete a connected account, so the button is shown
+  // disabled with the way out rather than left off.
   const isLinked = account.connection_status === 'linked';
-
-  if (isLinked) {
-    // Linked accounts cannot be hard-deleted. Offer "Unlink & Archive" instead:
-    // disconnects this account from Plaid sync, wipes its data, and archives it.
-    actions += _actionItem(
-      'Unlink, Reset & Archive',
-      'Disconnect this account from Plaid sync, delete all its transaction data, and archive it. The rest of the bank stays linked.',
-      `<button class="btn-warn btn-sm" onclick="unlinkAndArchiveAccount('${account.account_id}', '${_escapeAttr(account.custom_name || account.account_name)}')">Unlink & Archive</button>`,
-      'info-unlink-archive',
-      'Removes this account from Plaid transaction sync (the bank and its other accounts remain linked). All transaction data, balance history, and snapshots for this account are permanently deleted. The account is then archived. Future syncs will ignore it. This action cannot be undone.'
-    );
-  } else {
-    actions += _actionItem(
-      'Delete Account & All Data',
-      'Permanently removes this account, all transactions, balance history, and snapshots. Irreversible.',
-      `<button class="btn-danger btn-sm" onclick="deleteAccount('${account.account_id}', '${_escapeAttr(account.custom_name || account.account_name)}')">Delete</button>`,
-      'info-delete',
-      'This is a permanent, irreversible action. All transaction data, balance history, and snapshots for this account will be destroyed. You will need to type the account name to confirm.'
-    );
-  }
+  const deleteButton = isLinked
+    ? '<span class="action-disabled-wrap" title="A connected account cannot be deleted. Stop sharing it with the app at the bank first, which keeps it here as a manual account."><button class="btn-danger btn-sm" disabled>Delete</button></span>'
+    : `<button class="btn-danger btn-sm" onclick="deleteAccount('${account.account_id}', '${_escapeAttr(account.custom_name || account.account_name)}')">Delete</button>`;
+  actions += _actionItem(
+    'Delete Account & All Data',
+    isLinked
+      ? 'Not available while the account is connected. To keep it out of your books, archive it instead.'
+      : 'Permanently removes this account, all transactions, balance history, and snapshots. Irreversible.',
+    deleteButton,
+    'info-delete',
+    isLinked
+      ? 'A connected account cannot be deleted. To delete it, first stop sharing it with the app at the bank, which turns it into a manual account here, then delete it. To keep it and its data out of your books, archive it.'
+      : 'This is a permanent, irreversible action. All transaction data, balance history, and snapshots for this account will be destroyed.'
+  );
 
   return actions;
 }
@@ -747,35 +744,6 @@ function closeMoveAccountModal() {
   _pendingMoveAccountId = null;
 }
 
-function archiveAccount(accountId) {
-  openConfirmModal(
-    'Archive Account',
-    'This will hide the account from the dashboard, transactions, and investments pages. All data is preserved and you can unarchive at any time.',
-    async () => {
-      try {
-        showToast('Archiving account…', 'info');
-        await apiUpdateAccount(accountId, { is_archived: true });
-        showToast('Account archived', 'success');
-        await reloadAndReselect();
-      } catch (archiveError) {
-        showToast(`Failed to archive: ${archiveError.message}`, 'error');
-      }
-    },
-    { buttonLabel: 'Archive', buttonClass: 'btn-warn' }
-  );
-}
-
-async function unarchiveAccount(accountId) {
-  try {
-    showToast('Unarchiving account…', 'info');
-    await apiUpdateAccount(accountId, { is_archived: false });
-    showToast('Account unarchived', 'success');
-    await reloadAndReselect();
-  } catch (unarchiveError) {
-    showToast(`Failed to unarchive: ${unarchiveError.message}`, 'error');
-  }
-}
-
 function deleteAccount(accountId, accountName) {
   openConfirmModal(
     'Delete Account & All Data',
@@ -794,29 +762,6 @@ function deleteAccount(accountId, accountName) {
     {
       buttonLabel: 'Delete Permanently',
       buttonClass: 'btn-danger'
-    }
-  );
-}
-
-function unlinkAndArchiveAccount(accountId, accountName) {
-  openConfirmModal(
-    'Unlink, Reset & Archive',
-    `This will disconnect "${accountName}" from Plaid sync, permanently delete ALL its transaction data, ` +
-    'balance history, and snapshots, then archive it. The rest of the bank stays linked. This action cannot be undone.',
-    async () => {
-      try {
-        showToast('Unlinking and archiving…', 'info');
-        await apiUnlinkAndArchiveAccount(accountId);
-        showToast('Account unlinked, data cleared, and archived', 'success');
-        selectedAccountId = null;
-        await reloadAndReselect();
-      } catch (unlinkError) {
-        showToast(`Failed to unlink: ${unlinkError.message}`, 'error');
-      }
-    },
-    {
-      buttonLabel: 'Unlink & Archive',
-      buttonClass: 'btn-warn'
     }
   );
 }
