@@ -30,7 +30,8 @@ test('forecast horizon parser preserves zero days', () => {
 test('forecast horizon parser clamps invalid and out-of-range values', () => {
   assert.equal(_parseForecastHorizonDays(''), 90);
   assert.equal(_parseForecastHorizonDays('-5'), 0);
-  assert.equal(_parseForecastHorizonDays('999'), 365);
+  assert.equal(_parseForecastHorizonDays('730'), 730);
+  assert.equal(_parseForecastHorizonDays('999'), 730);
 });
 
 test('zero-day horizon excludes future manual and bill rows after today', () => {

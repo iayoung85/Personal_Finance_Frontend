@@ -58,7 +58,8 @@ function _handleContextMenu(event) {
   if (row.classList.contains('scheduled-separator-row')
    || row.classList.contains('missing-separator-row')
    || row.classList.contains('pending-separator-row')
-   || row.classList.contains('zone-separator')) return;
+   || row.classList.contains('zone-separator')
+   || row.classList.contains(FORECAST_NOTICE_ROW_CLASS)) return;
 
   const txnData = _buildContextTxnData(row);
   if (!txnData) return;

@@ -21,6 +21,11 @@ function applyLocalViewerSettings() {
   }
 }
 
+/**
+ * Save every viewer setting as the page holds it, then fetch the list again.
+ *
+ * @returns {Promise<boolean>} True when the API accepted the viewer settings.
+ */
 async function saveSettings() {
   try {
     showStatus('Saving settings...', 'info');
@@ -58,7 +63,7 @@ async function saveSettings() {
     const privacyCheckbox = document.getElementById('privacy-by-default');
     if (privacyCheckbox && !(await savePrivacyByDefault(privacyCheckbox.checked))) {
       showStatus('Settings saved, but the privacy default could not be saved', 'error');
-      return;
+      return true;
     }
 
     showStatus('Settings saved successfully — refreshing transactions…', 'success');
@@ -69,11 +74,34 @@ async function saveSettings() {
     // Re-fetch so the transaction viewer reflects the new settings.
     await fetchAllTransactions(true);
     setTimeout(() => clearStatus(), 2000);
-    
+    return true;
+
   } catch (error) {
     console.error('Error saving settings:', error);
     showStatus(`Failed to save settings: ${error.message}`, 'error');
+    return false;
   }
+}
+
+/**
+ * Save a new forecast horizon without opening the settings panel. It goes
+ * through the full settings save so the list is fetched again with the
+ * projected bills the new horizon covers. A refused save puts the setting
+ * back, since the list reads the horizon from this input.
+ *
+ * @param {number} days
+ * @returns {Promise<boolean>} True when the API accepted it.
+ */
+async function saveForecastHorizonDays(days) {
+  const horizonInput = document.getElementById('bills-future-days');
+  const previousValue = horizonInput.value;
+  horizonInput.value = String(_parseForecastHorizonDays(days));
+  const saved = await saveSettings();
+  if (!saved) {
+    horizonInput.value = previousValue;
+    _refreshDateFilterWindowForForecastHorizon();
+  }
+  return saved;
 }
 
 async function loadSettings() {

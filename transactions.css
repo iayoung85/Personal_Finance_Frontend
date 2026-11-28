@@ -4008,6 +4008,121 @@ tr.bank-suspect-row td:first-child {
   letter-spacing: 0.5px;
 }
 
+/* ── Line for scheduled rows past the forecast ──
+   The list's first row when there is one. The list counts on every row
+   being 44px high, so the cell is held to exactly that and its text to one
+   line: a long description is cut short instead of wrapping. */
+
+.forecast-notice-row td,
+.forecast-notice-block {
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--color-info-bg);
+  border-top: 1px dashed var(--color-info-border);
+  border-bottom: 1px dashed var(--color-info-border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+/* The same line above the empty-list message, where there is no table. */
+.forecast-notice-block {
+  display: flex;
+  align-items: center;
+}
+
+.forecast-notice-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.forecast-notice-block .forecast-notice-line {
+  width: 100%;
+}
+
+.forecast-notice-description {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.forecast-notice-actions {
+  flex: none;
+  display: inline-flex;
+  gap: 14px;
+}
+
+.forecast-notice-link {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--accent-link);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+}
+
+.forecast-notice-link:hover {
+  background: none;
+  text-decoration-style: solid;
+}
+
+.forecast-notice-link:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.forecast-notice-action {
+  font-weight: 600;
+}
+
+/* Floating list of the rows past the forecast: the compare popover's shell
+   holding right-click-menu items, one row each, in shared columns. */
+.forecast-hidden-rows-popover {
+  max-width: min(640px, calc(100vw - 16px));
+  max-height: min(60vh, calc(100vh - 16px));
+  padding: 4px 0;
+}
+
+.forecast-hidden-rows-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
+  column-gap: 14px;
+}
+
+/* Two classes, to outrank the menu item's own display rule further down. */
+.forecast-hidden-rows-list .forecast-hidden-row-item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+
+.forecast-hidden-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.forecast-hidden-row-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-hidden-row-date,
+.forecast-hidden-row-account {
+  opacity: 0.75;
+}
+
 /* ── Action buttons for new types ── */
 
 .skip-occurrence-btn {

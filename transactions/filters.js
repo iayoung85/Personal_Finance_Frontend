@@ -24,7 +24,10 @@ const DATE_FILTER_CUSTOM_END_KEY = 'pf_date_filter_custom_end';
 // For month buttons, remember which year+month was selected
 const DATE_FILTER_MONTH_KEY = 'pf_date_filter_month';
 const DEFAULT_FORECAST_HORIZON_DAYS = 90;
-const MAX_FORECAST_HORIZON_DAYS = 365;
+// The API owns this limit: it clamps the saved horizon to the same number of
+// days and refuses a transaction dated further ahead. This copy only keeps
+// the settings input and the page's own date math inside it.
+const MAX_FORECAST_HORIZON_DAYS = 730;
 
 /** The date filter in force: this load's own, else the saved one. */
 function _activeDateFilterName() {

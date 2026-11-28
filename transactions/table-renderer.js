@@ -200,6 +200,10 @@ let _virtualScrollBound = false;
 let _virtualScrollRaf = 0;
 let _lastRenderedRange = { start: -1, end: -1 };
 let _lastRenderedScrollCacheKey = null;
+// Whether the line for rows past the forecast was the list's first row when
+// each remembered scroll position was taken. The line coming or going moves
+// every row by one, and the position has to move with them.
+const _forecastNoticeShownByScrollKey = {};
 
 function _resetVirtualScrollData() {
   _virtualRows = [];
@@ -454,6 +458,7 @@ function renderTransactionTable() {
   // The rows are rebuilt below, so an open compare popover would point at
   // a button that is no longer on the page.
   closeMatchCompare();
+  closeForecastHiddenRowsList();
 
   const container = document.getElementById('table-container');
   const scrollPane = document.querySelector('.transaction-scroll-pane');
@@ -472,6 +477,7 @@ function renderTransactionTable() {
   
   if (transactions.length === 0) {
     visibleTransactions = [];
+    clearForecastNotice();
     _resetVirtualScrollData();
     container.innerHTML = '<div class="empty-state">No transactions found. Sync transactions first.</div>';
     document.getElementById('export-buttons').classList.add('hidden');
@@ -500,24 +506,10 @@ function renderTransactionTable() {
     optionalFields.push($(this).val());
   });
   
-  // Apply every filter except the unmatched narrowing, so the matched share
-  // can be read off the ledger the user would see with the box unticked.
-  const ledgerCandidates = transactions.filter(txn => {
-    const txnType = getTransactionType(txn);
-
-    if (_isFutureTxnPastForecastHorizon(txn, txnType, todayDateStr, forecastEndDateStr)) {
-      return false;
-    }
-
-    // The unreviewed queue spans every date and skips the pending, hidden,
-    // and hide-transfers toggles, so it lists every row the sidebar badges
-    // count. Account choice, search, and category filters still narrow it.
-    if (unreviewedOnlyEnabled) {
-      if (!isRowInUnreviewedQueue(txn)) return false;
-    } else if (txn.date < startDate || txn.date > endDate) {
-      return false;
-    }
-    
+  // Every filter but the forecast horizon, the date range and the unreviewed
+  // queue, so a row the horizon leaves out can be asked the same questions
+  // as a row in the list.
+  const passesViewFilters = (txn) => {
     // Filter by selected accounts
     if (selectedAccounts.length > 0 && !selectedAccounts.includes(txn.account_id || txn.plaid_account_id)) {
       return false;
@@ -584,6 +576,40 @@ function renderTransactionTable() {
     }
     
     return true;
+  };
+
+  // Scheduled rows the horizon leaves out that this view would otherwise
+  // list. The line at the far end of the forecast describes them.
+  const rowsPastForecastHorizon = [];
+
+  // Apply every filter except the unmatched narrowing, so the matched share
+  // can be read off the ledger the user would see with the box unticked.
+  const ledgerCandidates = transactions.filter(txn => {
+    const txnType = getTransactionType(txn);
+
+    if (_isFutureTxnPastForecastHorizon(txn, txnType, todayDateStr, forecastEndDateStr)) {
+      if (passesViewFilters(txn)) rowsPastForecastHorizon.push(txn);
+      return false;
+    }
+
+    // The unreviewed queue spans every date and skips the pending, hidden,
+    // and hide-transfers toggles, so it lists every row the sidebar badges
+    // count. Account choice, search, and category filters still narrow it.
+    if (unreviewedOnlyEnabled) {
+      if (!isRowInUnreviewedQueue(txn)) return false;
+    } else if (txn.date < startDate || txn.date > endDate) {
+      return false;
+    }
+
+    return passesViewFilters(txn);
+  });
+
+  const forecastNotice = buildForecastNoticeForView(rowsPastForecastHorizon, {
+    startDate,
+    endDate,
+    forecastEndDate: forecastEndDateStr,
+    unreviewedOnly: unreviewedOnlyEnabled,
+    unmatchedOnly: !!showUnmatchedOnlyEnabled,
   });
 
   const isAllAccounts = selectedAccountMode === 'all';
@@ -605,7 +631,8 @@ function renderTransactionTable() {
   if (filteredTransactions.length === 0) {
     visibleTransactions = [];
     _resetVirtualScrollData();
-    container.innerHTML = '<div class="empty-state">No transactions found for the selected criteria.</div>';
+    container.innerHTML = (forecastNotice ? forecastNoticeBlockHtml(forecastNotice) : '')
+      + '<div class="empty-state">No transactions found for the selected criteria.</div>';
     document.getElementById('export-buttons').classList.add('hidden');
     document.getElementById('pending-table-container').innerHTML = '';
     renderCategorySummaryModal();
@@ -629,7 +656,7 @@ function renderTransactionTable() {
   // Today in YYYY-MM-DD for comparing against txn.date strings
   const _todayDateStr = todayDateStr;
 
-  // Scroll anchor: on initial load show only the 10 nearest future rows
+  // Scroll anchor: on initial load show only the nearest future rows
   // instead of the furthest-out projections at the very top.
   const FUTURE_ROWS_TO_SHOW = 7;
   let _futureSeparatorRowIndex = -1;
@@ -816,6 +843,13 @@ function renderTransactionTable() {
   _virtualRowDates = [];
   _hiddenTxnIdSet = new Set();
   _selectedHiddenTxnIds = new Set();
+
+  // The far end of the forecast is the top of the list, above the furthest
+  // scheduled row, so the line about rows past it goes first.
+  if (forecastNotice) {
+    _virtualRows.push(forecastNoticeRowHtml(forecastNotice, colCount));
+    _virtualRowDates.push(null);
+  }
   
   // Track which transactions we've already rendered (split children)
   const renderedTxnIds = new Set();
@@ -1355,16 +1389,25 @@ function renderTransactionTable() {
 
   if (scrollPane) {
     const cachedPosition = _scrollPositionCache[scrollCacheKey];
+    const hasForecastNotice = forecastNotice !== null;
+    const hadForecastNotice = !!_forecastNoticeShownByScrollKey[scrollCacheKey];
 
     if (preservedScrollTop !== null) {
-      scrollPane.scrollTop = preservedScrollTop;
+      scrollPane.scrollTop = scrollTopAcrossNoticeChange(
+        preservedScrollTop, hadForecastNotice, hasForecastNotice, VIRTUAL_ROW_HEIGHT);
     } else if (_hasSavedScrollPosition(scrollCacheKey)) {
       // Restore the position the user was at last time they viewed this account.
-      scrollPane.scrollTop = cachedPosition;
-    } else if (_futureSeparatorRowIndex > FUTURE_ROWS_TO_SHOW) {
-      // First visit: skip far-future rows, show the 10 nearest.
-      scrollPane.scrollTop = (_futureSeparatorRowIndex - FUTURE_ROWS_TO_SHOW) * VIRTUAL_ROW_HEIGHT;
+      scrollPane.scrollTop = scrollTopAcrossNoticeChange(
+        cachedPosition, hadForecastNotice, hasForecastNotice, VIRTUAL_ROW_HEIGHT);
+    } else {
+      // First visit: skip far-future rows, show the nearest few, and start
+      // below the line about rows past the forecast when there is one.
+      const firstRowIndex = initialScrollRowIndex(_futureSeparatorRowIndex, FUTURE_ROWS_TO_SHOW, hasForecastNotice);
+      if (firstRowIndex > 0) {
+        scrollPane.scrollTop = firstRowIndex * VIRTUAL_ROW_HEIGHT;
+      }
     }
+    _forecastNoticeShownByScrollKey[scrollCacheKey] = hasForecastNotice;
     _scrollPositionCache[scrollCacheKey] = scrollPane.scrollTop;
     // Re-render so the visible window matches the new scroll position.
     _lastRenderedRange = { start: -1, end: -1 };

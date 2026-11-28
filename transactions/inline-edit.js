@@ -540,6 +540,9 @@ async function _saveRowInlineEdits() {
       }
     }
     renderTransactionTable();
+    if (payload.date !== undefined) {
+      showPastForecastSaveNotice(savedRow, payload.date);
+    }
   } catch (saveError) {
     showStatus(`Inline update failed: ${saveError.message}`, 'error');
   }

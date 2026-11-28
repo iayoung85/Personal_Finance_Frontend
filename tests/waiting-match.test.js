@@ -605,8 +605,10 @@ test('re-rendering the table closes an open compare popover first', () => {
     _resetVirtualScrollData() {},
     renderInsightsPanel() { events.push('rendered'); },
     closeMatchCompare() { events.push('closed'); },
+    closeForecastHiddenRowsList() { events.push('forecast-list-closed'); },
+    clearForecastNotice() {},
   });
 
   renderTransactionTable();
-  assert.deepEqual(events, ['closed', 'rendered']);
+  assert.deepEqual(events, ['closed', 'forecast-list-closed', 'rendered']);
 });

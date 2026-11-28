@@ -495,6 +495,12 @@ async function _updateManualTransaction(transactionId, accountId) {
       await _applyTransferAssignment(savedTransactionId, accountId, transferTarget);
     }
 
+    // Last, so no later message replaces it: a row moved past the forecast
+    // has just left the list, and nothing else on screen says why.
+    if (payload.date !== undefined) {
+      showPastForecastSaveNotice(savedRow, payload.date);
+    }
+
   } catch (error) {
     _showManualTxnError(`Failed to update: ${error.message}`);
   }
@@ -706,6 +712,11 @@ async function _submitPendingManualTransaction() {
 
     renderTransactionTable();
 
+    // An edit says so only when it moved the date; a new row always does.
+    if (pending.mode !== 'edit' || payload.date !== undefined) {
+      showPastForecastSaveNotice(savedRow, pending.date);
+    }
+
   } catch (networkError) {
     showStatus(`Failed to submit transaction: ${networkError.message}`, 'error');
   }
@@ -901,6 +912,10 @@ async function saveManualTransaction() {
     if (transferTarget && newTxnId) {
       await _applyTransferAssignment(newTxnId, accountId, transferTarget);
     }
+
+    // Last, so no later message replaces it: a row saved past the forecast
+    // is not in the list, and nothing else on screen says why.
+    showPastForecastSaveNotice(newTxn, date);
 
   } catch (error) {
     _showManualTxnError(`Failed to create transaction: ${error.message}`);

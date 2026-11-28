@@ -38,7 +38,7 @@ function renderReviewStep(container) {
           <span class="review-value">${accountStats.importableTransactions}</span>
         </li>
         <li>
-          <span>Discarded (parse errors)</span>
+          <span>Discarded (could not be imported)</span>
           <span class="review-muted">${importAnalysis.discarded_rows || 0}</span>
         </li>
         <li>
@@ -319,7 +319,9 @@ function _computeAccountReviewStats() {
   let createNew = 0;
   let ignored = 0;
   let ignoredTransactions = 0;
-  let importableTransactions = importAnalysis.total_rows - (importAnalysis.discarded_rows || 0);
+  // The analysis counts only the rows it kept in `total_rows`; the discarded
+  // ones are reported beside it and are not part of it.
+  let importableTransactions = importAnalysis.total_rows || 0;
 
   for (const csvAccount of importAnalysis.accounts) {
     const mapping = importAccountMappings[csvAccount.csv_name];
