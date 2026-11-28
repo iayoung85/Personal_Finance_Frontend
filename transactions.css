@@ -461,6 +461,15 @@ body[data-nav-mode="collapsed"] .page-header {
   color: var(--text-primary);
 }
 
+/* A hidden account is selected: the group cannot be collapsed. */
+.sidebar-hidden-toggle.locked {
+  cursor: not-allowed;
+}
+
+.sidebar-hidden-toggle-locked {
+  font-size: 10px;
+}
+
 .sidebar-hidden-list {
   padding: 0 4px 4px;
 }

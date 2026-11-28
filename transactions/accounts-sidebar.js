@@ -791,9 +791,12 @@ function renderAccountsSidebar() {
     const hiddenTotal = sumAccountBalances(hiddenAccounts);
     const hiddenTotalStr = formatSidebarCurrency(hiddenTotal);
     const hiddenTotalClass = hiddenTotal < 0 ? 'sidebar-account-balance-negative' : 'sidebar-account-balance';
+    const hiddenGroupLocked = _isHiddenGroupLocked(
+      selectedAccountMode, selectedAccountId, hiddenAccounts);
     const hiddenGroupOpen = _isHiddenGroupOpen(
       _showHiddenAccounts, selectedAccountMode, selectedAccountId, hiddenAccounts);
-    const toggleClass = hiddenGroupOpen ? 'expanded' : '';
+    const toggleClass = (hiddenGroupOpen ? 'expanded' : '') + (hiddenGroupLocked ? ' locked' : '');
+    const toggleTitle = hiddenGroupLocked ? ` title="${HIDDEN_GROUP_LOCKED_REASON}"` : '';
     // Hidden accounts are collapsed by default, so their unreviewed rows need
     // a count on the header or they sit unseen.
     const hiddenUnreviewedCount = hiddenAccounts.reduce(
@@ -801,8 +804,8 @@ function renderAccountsSidebar() {
     const hiddenUnreviewedBadge = _unreviewedBadgeHtml(
       hiddenUnreviewedCount, 'margin-left: 6px; vertical-align: middle;');
     html += `
-      <div class="sidebar-hidden-toggle ${toggleClass}" onclick="_toggleHiddenAccountsView()">
-        <span>${hiddenGroupOpen ? '▾' : '▸'} Hidden Accounts (${hiddenAccounts.length})</span>${hiddenUnreviewedBadge}
+      <div class="sidebar-hidden-toggle ${toggleClass}"${toggleTitle} onclick="_toggleHiddenAccountsView()">
+        <span>${_hiddenGroupMarkerHtml(hiddenGroupOpen, hiddenGroupLocked)} Hidden Accounts (${hiddenAccounts.length})</span>${hiddenUnreviewedBadge}
         <span class="${hiddenTotalClass}" style="margin-left: auto; font-size: 12px;">${hiddenTotalStr}</span>
       </div>
     `;
@@ -914,10 +917,28 @@ function _renderSidebarAccountItem(acc, formatSidebarCurrency) {
 
 // ─── Hidden account rows ─────────────────────────────────────
 
+// Shown on hover over the group's header while it cannot be collapsed.
+const HIDDEN_GROUP_LOCKED_REASON =
+  'A hidden account is selected, so this list stays open. '
+  + 'Select a visible account or All Accounts to collapse it.';
+
 /**
- * Whether the Hidden Accounts group is drawn open. A selected hidden account
- * forces it open so the table never narrows to an account the sidebar hides;
- * otherwise the header toggle decides.
+ * Whether the Hidden Accounts group is locked open: the selected account is
+ * inside it, so collapsing would narrow the table to an account the sidebar
+ * does not show.
+ * @param {string} mode - selectedAccountMode ('all' or 'single')
+ * @param {string|null} selectedId - selectedAccountId
+ * @param {Array<{account_id: string}>} hiddenAccounts
+ * @returns {boolean}
+ */
+function _isHiddenGroupLocked(mode, selectedId, hiddenAccounts) {
+  if (mode !== 'single' || !selectedId) return false;
+  return hiddenAccounts.some(acc => acc.account_id === selectedId);
+}
+
+/**
+ * Whether the Hidden Accounts group is drawn open: always while it is locked,
+ * otherwise as the header toggle says.
  * @param {boolean} manualOpen - the header toggle's state
  * @param {string} mode - selectedAccountMode ('all' or 'single')
  * @param {string|null} selectedId - selectedAccountId
@@ -925,9 +946,19 @@ function _renderSidebarAccountItem(acc, formatSidebarCurrency) {
  * @returns {boolean}
  */
 function _isHiddenGroupOpen(manualOpen, mode, selectedId, hiddenAccounts) {
-  if (manualOpen) return true;
-  if (mode !== 'single' || !selectedId) return false;
-  return hiddenAccounts.some(acc => acc.account_id === selectedId);
+  return manualOpen || _isHiddenGroupLocked(mode, selectedId, hiddenAccounts);
+}
+
+/**
+ * The marker before the group's title: a no-go sign while the group is locked
+ * open, otherwise the open or closed arrow.
+ * @param {boolean} open
+ * @param {boolean} locked
+ * @returns {string} marker markup
+ */
+function _hiddenGroupMarkerHtml(open, locked) {
+  if (locked) return '<span class="sidebar-hidden-toggle-locked" aria-hidden="true">🚫</span>';
+  return open ? '▾' : '▸';
 }
 
 /**
@@ -1188,6 +1219,9 @@ async function _updateAccountField(accountId, fields, successMessage) {
 // ─── Hidden accounts toggle ─────────────────────────────────
 
 function _toggleHiddenAccountsView() {
+  // Locked open while a hidden account is selected; the header says why.
+  const hiddenAccounts = accounts.filter(acc => acc.is_hidden);
+  if (_isHiddenGroupLocked(selectedAccountMode, selectedAccountId, hiddenAccounts)) return;
   _showHiddenAccounts = !_showHiddenAccounts;
   renderAccountsSidebar();
 }

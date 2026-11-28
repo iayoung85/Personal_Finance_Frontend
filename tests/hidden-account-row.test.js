@@ -19,7 +19,7 @@ function loadSidebar(sandboxGlobals = {}) {
     ...sandboxGlobals,
   };
   vm.runInNewContext(
-    `${source}\nmodule.exports = { _isHiddenGroupOpen, _renderHiddenAccountRow };`,
+    `${source}\nmodule.exports = {\n      _isHiddenGroupOpen, _isHiddenGroupLocked, _hiddenGroupMarkerHtml,\n      _toggleHiddenAccountsView, _renderHiddenAccountRow, HIDDEN_GROUP_LOCKED_REASON,\n    };`,
     sandbox,
   );
   return sandbox.module.exports;
@@ -72,4 +72,32 @@ test('only the selected hidden row carries the selected class', () => {
     allMode._renderHiddenAccountRow({ account_id: 'h-1', custom_name: 'A' }, money),
     /selected/,
   );
+});
+
+test('the group is locked only while a hidden account is selected', () => {
+  const { _isHiddenGroupLocked } = loadSidebar();
+  assert.equal(_isHiddenGroupLocked('single', 'h-1', hiddenAccounts), true);
+  assert.equal(_isHiddenGroupLocked('single', 'visible-1', hiddenAccounts), false);
+  assert.equal(_isHiddenGroupLocked('all', null, hiddenAccounts), false);
+  assert.equal(_isHiddenGroupLocked('all', 'h-1', hiddenAccounts), false);
+});
+
+test('a locked group shows the no-go sign in place of the arrow', () => {
+  const { _hiddenGroupMarkerHtml, HIDDEN_GROUP_LOCKED_REASON } = loadSidebar();
+  assert.match(_hiddenGroupMarkerHtml(true, true), /sidebar-hidden-toggle-locked[^>]*>🚫</);
+  assert.equal(_hiddenGroupMarkerHtml(true, false), '▾');
+  assert.equal(_hiddenGroupMarkerHtml(false, false), '▸');
+  assert.match(HIDDEN_GROUP_LOCKED_REASON, /hidden account is selected/);
+});
+
+test('the header toggle does nothing while the group is locked', () => {
+  const sandboxAccounts = [{ account_id: 'h-1', is_hidden: true }];
+  // The sandbox has no DOM, so reaching the redraw throws. A locked toggle
+  // returns before it; an unlocked one gets there.
+  const locked = loadSidebar({
+    accounts: sandboxAccounts, selectedAccountMode: 'single', selectedAccountId: 'h-1',
+  });
+  assert.doesNotThrow(() => locked._toggleHiddenAccountsView());
+  const unlocked = loadSidebar({ accounts: sandboxAccounts });
+  assert.throws(() => unlocked._toggleHiddenAccountsView());
 });
