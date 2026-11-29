@@ -103,3 +103,14 @@ test('the Bills page filter offers a closed account that a bill uses', async () 
   const used = api.accountsUsedByBills(accounts, [{ account_id: 'card' }, { account_id: 'chk' }]);
   assert.deepEqual(ids(used), ['chk', 'card']);
 });
+
+test('the Bills page names a bank by the name the user gave it', async () => {
+  const { fetchAccounts } = loadBillsApi([
+    { bank_name: 'Unknown Bank', custom_name: 'My Assets', accounts: [{ account_id: 'fsa', account_name: 'Childcare FSA' }] },
+    { bank_name: 'Chase', custom_name: null, accounts: [{ account_id: 'chk', account_name: 'Checking' }] },
+  ]);
+  const accounts = await fetchAccounts();
+  const nameOf = (id) => accounts.find((account) => account.account_id === id).display_name;
+  assert.equal(nameOf('fsa'), 'My Assets - Childcare FSA');
+  assert.equal(nameOf('chk'), 'Chase - Checking');
+});

@@ -165,3 +165,16 @@ test('an ordinary address does not open the Resolution Center', () => {
   assert.equal(links.opensResolutionCenterLink('?search=rent'), false);
   assert.equal(links.opensResolutionCenterLink('?resolution=closed'), false);
 });
+
+test('the waiting other half of a transfer says which account it sits in', () => {
+  const otherHalf = blockingRow({ status: 'missing', account_id: 'acc_checking', account_name: 'RH Checking' });
+  const [item] = dialogText.closeBlockingRowItems([otherHalf], iso => iso, ['acc_card']);
+  assert.match(item.meta, /Other side of a transfer, in RH Checking/);
+});
+
+test('a row of the account being closed is named by its account alone', () => {
+  const ownRow = blockingRow({ account_id: 'acc_card', account_name: 'Apple CC' });
+  const [item] = dialogText.closeBlockingRowItems([ownRow], iso => iso, ['acc_card']);
+  assert.doesNotMatch(item.meta, /Other side of a transfer/);
+  assert.match(item.meta, /Apple CC/);
+});

@@ -12,6 +12,17 @@ function _normalizeManualTransactionEditValue(value) {
   return value;
 }
 
+/**
+ * The text the edit window's merchant field starts with: the merchant name,
+ * or the description the row shows when the bank sent no merchant. The save
+ * compares against this same text, so a field left alone sends nothing.
+ * @param {{merchant_name?: string|null, description?: string|null}} txn The row being edited.
+ * @returns {string}
+ */
+function _manualTransactionEditMerchant(txn) {
+  return (txn && (txn.merchant_name || txn.description)) || '';
+}
+
 function _buildManualTransactionEditPayload(transaction, formValues) {
   const currentTxn = transaction || {};
   const payload = {};
@@ -39,7 +50,7 @@ function _buildManualTransactionEditPayload(transaction, formValues) {
     payload.date = formValues.date;
   }
 
-  const currentMerchant = _normalizeManualTransactionEditValue(currentTxn.merchant_name);
+  const currentMerchant = _normalizeManualTransactionEditValue(_manualTransactionEditMerchant(currentTxn));
   const merchantValue = _normalizeManualTransactionEditValue(formValues.merchant);
   if (merchantValue !== currentMerchant) {
     payload.merchant_name = merchantValue;
@@ -271,7 +282,7 @@ function openEditManualTransactionModal(transactionId) {
   const absAmount = Math.abs(txn.amount || 0).toFixed(2);
   const txnType = (txn.amount || 0) >= 0 ? 'credit' : 'debit';
   const txnDate = txn.date || '';
-  const txnMerchant = txn.merchant_name || '';
+  const txnMerchant = _manualTransactionEditMerchant(txn);
   const txnCategory = txn.user_category || '';
   const txnMemo = txn.user_memo || '';
 

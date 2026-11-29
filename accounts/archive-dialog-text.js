@@ -694,19 +694,29 @@ function _archiveLocalIsoDate(isoTimestamp) {
  * @param {Array<{transaction_id: string, date: string|null, description: string, amount: string,
  *   status: string, account_name: string, past_forecast_horizon: boolean,
  *   listed_transaction_id: string}>} rows A preview's `blocking_rows`.
+ * A close is also blocked by the waiting other half of a transfer, a row
+ * that sits in an account not being closed. Such a row says so: read as a
+ * row of the closing account, it sends the user to look for a transaction
+ * that account does not have.
+ *
  * @param {function(string): string} formatDate
+ * @param {Array<string>} [closingAccountIds] The accounts the close is of.
+ *   Without it every row reads as a row of its own account.
  * @returns {Array<{transactionId: string, name: string, meta: string, href: string, linkTitle: string}>}
  */
-function closeBlockingRowItems(rows, formatDate) {
+function closeBlockingRowItems(rows, formatDate, closingAccountIds) {
   if (!Array.isArray(rows)) return [];
+  const closingIds = new Set(closingAccountIds || []);
   return rows.map(row => {
     const isOrphaned = row.status === 'orphaned';
     const listedId = row.listed_transaction_id || row.transaction_id;
+    const isOtherHalf = closingIds.size > 0 && Boolean(row.account_id) && !closingIds.has(row.account_id);
+    const accountName = row.account_name || 'another account';
     const metaParts = [
       row.date ? formatDate(row.date) : 'No date',
       _archiveMoneyText(row.amount),
       _CLOSE_ROW_STATUS_TEXT[row.status] || row.status || '',
-      row.account_name || ''
+      isOtherHalf ? `Other side of a transfer, in ${accountName}` : (row.account_name || '')
     ];
     if (row.past_forecast_horizon) metaParts.push('Dated past your forecast range');
     return {
@@ -1010,7 +1020,8 @@ function _buildCloseDialogModel(preview, scope, wording, formatDate, options) {
         sentence: closeSectionReason(section)
       })),
       bills: archiveBlockingBillItems(preview.blocking_bills, formatDate),
-      rows: closeBlockingRowItems(preview.blocking_rows, formatDate),
+      rows: closeBlockingRowItems(
+        preview.blocking_rows, formatDate, accountSections.map(section => section.account_id).filter(Boolean)),
       holdings,
       retryable: refusalBody.reason === 'holdings_check_failed'
     };

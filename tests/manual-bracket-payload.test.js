@@ -10,11 +10,11 @@ const stubs = `
 `;
 const sandbox = { module: { exports: {} }, console };
 vm.runInNewContext(
-  `${stubs}\n${source}\nmodule.exports = { _buildManualTransactionCreatePayload, _buildManualTransactionEditPayload };`,
+  `${stubs}\n${source}\nmodule.exports = { _buildManualTransactionCreatePayload, _buildManualTransactionEditPayload, _manualTransactionEditMerchant };`,
   sandbox,
   { filename: 'manual-transactions.js' },
 );
-const { _buildManualTransactionCreatePayload, _buildManualTransactionEditPayload } = sandbox.module.exports;
+const { _buildManualTransactionCreatePayload, _buildManualTransactionEditPayload, _manualTransactionEditMerchant } = sandbox.module.exports;
 
 const createValues = (category) => ({
   amount: 12.5, type: 'debit', date: '2026-01-02', accountId: 'a1', merchant: 'Shop', category, memo: '',
@@ -52,4 +52,23 @@ test('edit with only a bracket change has an empty payload', () => {
 test('edit passes a changed listed category unchanged', () => {
   const payload = _buildManualTransactionEditPayload(current, editValues('Travel: Flights'));
   assert.deepEqual({ ...payload }, { user_category: 'Travel: Flights' });
+});
+
+// A bank row can carry a description and no merchant name.
+const noMerchant = { amount: -12.5, date: '2026-01-02', merchant_name: null, description: 'Venmo', user_category: 'Food: Groceries', memo: '' };
+
+test('the merchant field starts with the description when the row has no merchant name', () => {
+  assert.equal(_manualTransactionEditMerchant(noMerchant), 'Venmo');
+  assert.equal(_manualTransactionEditMerchant(current), 'Shop');
+  assert.equal(_manualTransactionEditMerchant({ merchant_name: null, description: null }), '');
+});
+
+test('edit leaves the merchant alone when the prefilled description was not touched', () => {
+  const payload = _buildManualTransactionEditPayload(noMerchant, editValues('Food: Groceries', { merchant: 'Venmo' }));
+  assert.equal(Object.keys(payload).length, 0);
+});
+
+test('edit sends the merchant when the prefilled description was changed', () => {
+  const payload = _buildManualTransactionEditPayload(noMerchant, editValues('Food: Groceries', { merchant: 'Venmo to Luci' }));
+  assert.deepEqual({ ...payload }, { merchant_name: 'Venmo to Luci' });
 });

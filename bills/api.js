@@ -50,7 +50,8 @@ async function fetchAccounts() {
   const config = typeof getAppConfig === 'function' ? getAppConfig() : {};
   const showMask = config.showMaskWithName !== false;
   (data.banks || []).forEach(bank => {
-    const bankName = bank.bank_name || bank.custom_name || bank.institution_id || 'Bank';
+    // The name the user gave the bank comes first, as on every other page.
+    const bankName = bank.custom_name || bank.bank_name || bank.institution_id || 'Bank';
     // Closed and hidden accounts are read too, with their state: a bill
     // already on one keeps it in its form, and the page's filter can pick
     // it. Each form offers only what isAccountOffered allows.
