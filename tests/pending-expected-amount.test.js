@@ -17,6 +17,7 @@ const stubs = `
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: code || 'USD' }).format(value);
   }
   const accounts = [];
+  const visibleTransactions = [];
 `;
 const typesSandbox = { module: { exports: {} }, console };
 vm.runInNewContext(
@@ -124,6 +125,40 @@ test('Reset Plaid Amount is offered on a pending row under a waiting match menu 
     isHidden: false, amountModified: true, matchManualTxnId: 'm1',
   }).map(item => item.action);
   assert.ok(actions.includes('reset-plaid-amount'));
+});
+
+function hideItem(localTransaction, txnExtra) {
+  return _buildMenuItems({
+    txnId: 't1', source: 'plaid', status: 'pending', pending: true, isBill: false, billId: '',
+    accountId: 'a1', amount: -57.5, isSplit: false, isSplitChild: false, name: 'x',
+    isHidden: false, amountModified: false, localTransaction, ...txnExtra,
+  }).find(item => item.action === 'hide');
+}
+
+test('Hide is greyed out, pointing at Reset to Plaid, on a pending row that took a match or import', () => {
+  const refused = hideItem({ ...PENDING_ROW, hide_refused_after_merge: true });
+  assert.equal(refused.disabled, true);
+  assert.match(refused.disabledReason, /Reset to Plaid first/);
+  const free = hideItem({ ...PENDING_ROW, hide_refused_after_merge: false });
+  assert.ok(!free.disabled);
+});
+
+test('a hidden row still offers Unhide after a merge', () => {
+  const actions = _buildMenuItems({
+    txnId: 't1', source: 'plaid', status: 'pending', pending: true, isBill: false, billId: '',
+    accountId: 'a1', amount: -57.5, isSplit: false, isSplitChild: false, name: 'x',
+    isHidden: true, amountModified: false,
+    localTransaction: { ...PENDING_ROW, hide_refused_after_merge: true },
+  });
+  assert.ok(!actions.find(item => item.action === 'unhide').disabled);
+});
+
+test('a waiting match keeps its own Hide reason', () => {
+  const item = hideItem(
+    { ...PENDING_ROW, match_info: { matched_txn_id: 'm1' } }, { matchManualTxnId: 'm1' },
+  );
+  assert.equal(item.disabled, true);
+  assert.match(item.disabledReason, /^Unmatch/);
 });
 
 // ── The save ───────────────────────────────────────────────────

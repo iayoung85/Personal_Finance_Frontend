@@ -152,6 +152,10 @@ const WAITING_MATCH_LOCK_REASON = 'Approve or unmatch this match first';
 /** Why a pending bank row under a waiting match is not offered Hide. */
 const PENDING_MATCH_HIDE_REASON = 'Unmatch this pending transaction before hiding it';
 
+/** Why a pending bank row that took a match or import is not offered Hide. */
+const MERGED_PENDING_HIDE_REASON = 'A match or import was merged into this pending transaction, '
+  + 'and hiding it could lose that. Reset to Plaid first, which takes the merged data off.';
+
 /**
  * Whether a row is either side of a waiting match: the Plaid row that
  * carries `match_info`, or a matched manual or bill row pointing at it.

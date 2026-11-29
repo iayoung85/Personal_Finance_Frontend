@@ -844,8 +844,8 @@ function _getDefaultSourceBadge(ctx) {
  * memo, renamed it, linked it as a transfer, set the amount they expect it
  * to post at, or split it. Such a row is one they have
  * accepted, so it is not offered the Hide button. A row a waiting match points
- * at is not offered it either, because the API refuses to hide it until the
- * match is undone. Mirrors the API's tests; this copy only decides a button.
+ * at, or one that took an approved match or import, is not offered it either,
+ * because the API refuses to hide it. Mirrors the API's tests; this copy only decides a button.
  *
  * @param {Object} txn - The pending row.
  * @returns {boolean}
@@ -856,6 +856,7 @@ function pendingRowCarriesUserWork(txn) {
     && Boolean(txn.is_split || (Array.isArray(txn.splits) && txn.splits.length > 0));
   return Boolean(
     txn.match_info
+    || txn.hide_refused_after_merge
     || txn.is_override
     || (txn.user_memo && String(txn.user_memo).trim())
     || txn.user_description_override
@@ -868,12 +869,12 @@ function pendingRowCarriesUserWork(txn) {
 /**
  * The Hide button a pending row carries beside its Pending badge, so a hold
  * can be dismissed without opening the right-click menu. It makes the same
- * call as the menu's Hide. A row the user has worked on, or a match waits on,
- * gets none; the menu's Hide is still there for the first.
+ * call as the menu's Hide. A row the user has worked on, or the API refuses to
+ * hide, gets none; the menu's Hide is still there for the first.
  *
  * @param {Object} txn - The pending row (the parent, for a split).
  * @returns {string} HTML fragment, empty for a row that is already hidden, that
- *   the user has worked on, or that a match waits on.
+ *   the user has worked on, or that the API refuses to hide.
  */
 function renderPendingHideButton(txn) {
   const txnId = txn && txn.transaction_id;

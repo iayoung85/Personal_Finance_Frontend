@@ -271,18 +271,22 @@ function _approveMatchItem() {
 }
 
 /**
- * The Hide entry for a Plaid row in a waiting match's menu. A pending row
- * the match waits on is shown disabled, because the API refuses to hide it
- * until the match is undone; a posted row keeps Hide.
+ * The Hide entry for a Plaid row. It is shown disabled, with the reason, on
+ * the two pending rows the API refuses to hide: one a match waits on, and one
+ * that took an approved match or import. A posted row keeps Hide.
  *
+ * @param {Object} txnData - Context data for the right-clicked row.
  * @param {boolean} isPendingUnderMatch - The row is pending and carries the match.
  * @returns {{label: string, action: string, separator: boolean, disabled?: boolean, disabledReason?: string}}
  */
-function _hideItemForMatchedPlaidRow(isPendingUnderMatch) {
+function _hideItem(txnData, isPendingUnderMatch) {
   const item = { label: '👁‍🗨 Hide', action: 'hide', separator: false };
   if (isPendingUnderMatch) {
     item.disabled = true;
     item.disabledReason = PENDING_MATCH_HIDE_REASON;
+  } else if (txnData.localTransaction?.hide_refused_after_merge) {
+    item.disabled = true;
+    item.disabledReason = MERGED_PENDING_HIDE_REASON;
   }
   return item;
 }
@@ -718,7 +722,7 @@ function _buildMenuItemsForRow(txnData) {
     if (isPlaid) {
       items.push(txnData.isHidden
         ? { label: '👁 Unhide', action: 'unhide', separator: false }
-        : _hideItemForMatchedPlaidRow(isPending && isMatchedPair));
+        : _hideItem(txnData, isPending && isMatchedPair));
     }
     if ((isPlaid || isPlaidConverted) && txnData.amountModified) {
       items.push({
@@ -793,11 +797,7 @@ function _buildMenuItemsForRow(txnData) {
         separator: false,
       });
     } else {
-      items.push({
-        label: '👁‍🗨 Hide',
-        action: 'hide',
-        separator: false,
-      });
+      items.push(_hideItem(txnData, false));
     }
   }
 
