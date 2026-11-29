@@ -140,3 +140,23 @@ function downloadAsFile(content, filename, mimeType) {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Why a holdings CSV cannot be imported because of a closed account, in
+ * the API's own words when it gave them. A closed account has no holdings
+ * and takes no file, so a file that names one is refused whole.
+ *
+ * @param {{refusal?: {error?: string}|null, closed_accounts?: Array<string>}|null} preview
+ *   The body of POST /api/investments/csv-preview.
+ * @returns {string} '' when no closed account stands in the way.
+ */
+function csvClosedAccountRefusal(preview) {
+  if (!preview) return '';
+  if (preview.refusal && preview.refusal.error) return preview.refusal.error;
+  const closedNames = Array.isArray(preview.closed_accounts) ? preview.closed_accounts : [];
+  if (closedNames.length === 0) return '';
+  if (closedNames.length === 1) {
+    return `${closedNames[0]} is closed, so its holdings cannot be imported. Reopen it first.`;
+  }
+  return `${closedNames.join(', ')} are closed, so their holdings cannot be imported. Reopen them first.`;
+}

@@ -95,7 +95,7 @@ function openAddManualTransactionModal() {
   
   // Group accounts: offline/manual first, then linked with a visual badge.
   // This makes it clear which accounts have date restrictions for manual txns.
-  const visibleAccounts = accounts.filter(a => !a.is_hidden && !a.is_archived);
+  const visibleAccounts = accounts.filter(isAccountOffered);
   const offlineAccounts = visibleAccounts
     .filter(a => a.connection_status !== 'linked')
     .sort((a, b) => _buildAccountDisplayName(a).localeCompare(_buildAccountDisplayName(b)));
@@ -275,6 +275,18 @@ function openEditManualTransactionModal(transactionId) {
   const txnCategory = txn.user_category || '';
   const txnMemo = txn.user_memo || '';
 
+  // A closed account freezes the amount, the date and Delete, on its own
+  // rows and on a live row paired with one. They stay on the form, disabled,
+  // with the reason; the name, category and memo still save.
+  const closedBlock = closedAccountEditBlock(txn, accounts);
+  const closedReason = closedBlock ? escapeHtml(closedBlock.reason) : '';
+  const closedLockAttrs = closedBlock
+    ? ` disabled title="${closedReason}" style="opacity: 0.6; cursor: not-allowed;"`
+    : '';
+  const closedLockNote = closedBlock
+    ? `<small class="closed-lock-note" style="color: var(--text-muted); display: block;">${closedReason}</small>`
+    : '';
+
   const formHtml = `
     <div style="display: grid; gap: 14px;">
       <div id="manual-txn-error-banner" style="display:none; padding: 8px 12px; background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); border-radius: 4px; color: var(--color-danger); font-size: 13px;"></div>
@@ -286,20 +298,21 @@ function openEditManualTransactionModal(transactionId) {
       <div style="display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px;">
         <div>
           <label style="display: block; font-weight: 500; margin-bottom: 6px;">Amount *</label>
-          <input id="manual-txn-amount" type="text" inputmode="decimal" value="${absAmount}" class="modal-input">
+          <input id="manual-txn-amount" type="text" inputmode="decimal" value="${absAmount}" class="modal-input"${closedLockAttrs}>
         </div>
         <div>
           <label style="display: block; font-weight: 500; margin-bottom: 6px;">Type *</label>
-          <select id="manual-txn-type" class="modal-input">
+          <select id="manual-txn-type" class="modal-input"${closedLockAttrs}>
             <option value="debit"${txnType === 'debit' ? ' selected' : ''}>Debit (−)</option>
             <option value="credit"${txnType === 'credit' ? ' selected' : ''}>Credit (+)</option>
           </select>
         </div>
         <div>
           <label style="display: block; font-weight: 500; margin-bottom: 6px;">Date *</label>
-          <input id="manual-txn-date" type="text" value="${txnDate}" class="modal-input date-input">
+          <input id="manual-txn-date" type="text" value="${txnDate}" class="modal-input date-input"${closedLockAttrs}>
         </div>
       </div>
+      ${closedLockNote}
 
       <div>
         <label style="display: block; font-weight: 500; margin-bottom: 6px;">Account</label>
@@ -333,6 +346,8 @@ function openEditManualTransactionModal(transactionId) {
       label: 'Delete',
       className: 'secondary modal-delete-action',
       onClick: () => _deleteFromEditModal(transactionId),
+      disabled: !!closedBlock,
+      title: closedBlock ? closedBlock.reason : '',
     });
   }
 
@@ -1159,7 +1174,7 @@ function _showManualTransferAccountDropdown(list, rawQuery) {
 
   const matchingAccounts = accounts.filter(acc => {
     if (acc.account_id === currentAccountId) return false;
-    if (acc.is_archived) return false;
+    if (!isAccountOffered(acc)) return false;
     if (!accountQuery) return true;
     const displayName = _buildAccountDisplayName(acc).toLowerCase();
     const rawName = (acc.account_name || '').toLowerCase();

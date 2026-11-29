@@ -716,16 +716,52 @@ function archivedConnectionsHtml(lines) {
 
 // ── The Disconnect prompt ────────────────────────────────────
 
+// The Disconnect prompt's choice that is not a disconnect request: it leads
+// to the Accounts page, where Close Bank shows what blocks it and asks for
+// the confirmation before anything is disconnected.
+const DISCONNECT_MODE_CLOSE = 'close';
+
+/**
+ * The names of the closed accounts under a bank, as the prompt lists them.
+ * @param {{accounts?: Array<{is_closed?: boolean, custom_name?: string, account_name?: string}>}|null} bank
+ * @returns {Array<string>}
+ */
+function closedAccountNamesOfBank(bank) {
+  return ((bank && bank.accounts) || [])
+    .filter(account => account.is_closed)
+    .map(account => account.custom_name || account.account_name || 'An account');
+}
+
+/**
+ * What a disconnect does to the closed accounts under the bank: each is
+ * converted with the rest and stays closed.
+ * @param {Array<string>} closedAccountNames
+ * @returns {string|null} null when the bank holds no closed account.
+ */
+function _closedAccountsDisconnectNote(closedAccountNames) {
+  const names = closedAccountNames || [];
+  if (names.length === 0) return null;
+  if (names.length === 1) {
+    return `${names[0]} is closed. Disconnecting converts it to a manual account with the rest, and it stays closed.`;
+  }
+  return `${names.join(', ')} are closed. Disconnecting converts them to manual accounts with the rest, and they stay closed.`;
+}
+
 /**
  * What the Disconnect prompt offers for one bank, and the mode each
- * numbered choice sends to POST /api/connections/remove_item.
+ * numbered choice stands for. 'convert' and 'delete' are sent to
+ * POST /api/connections/remove_item; DISCONNECT_MODE_CLOSE is not sent
+ * from here, it takes the user to Close Bank on the Accounts page.
  *
  * Keeping the data needs a linked bank (the API refuses convert
- * otherwise). Archiving is not offered: it is not a disconnect.
- * @param {{bankName: string, connectionStatus: string, isArchived: boolean, hasPlaidItem: boolean}} bank
+ * otherwise), and so does disconnect and close. Archiving is not offered:
+ * it is not a disconnect. An archived bank is not the user's, so closing
+ * it is not offered either.
+ * @param {{bankName: string, connectionStatus: string, isArchived: boolean, hasPlaidItem: boolean,
+ *   closedAccountNames?: Array<string>}} bank closedAccountNames: the closed accounts under the bank.
  * @returns {{promptText: string, modes: Array<string>}}
  */
-function disconnectChoices({ bankName, connectionStatus, isArchived, hasPlaidItem }) {
+function disconnectChoices({ bankName, connectionStatus, isArchived, hasPlaidItem, closedAccountNames = [] }) {
   const isLinked = connectionStatus === 'linked';
   const modes = [];
   const lines = [];
@@ -736,12 +772,17 @@ function disconnectChoices({ bankName, connectionStatus, isArchived, hasPlaidIte
       ? `${modes.length}. Disconnect — stops the Plaid sync and its monthly fee. Its data is kept, out of sight, and it stays archived`
       : `${modes.length}. Disconnect & use as manual — stops the Plaid sync and its monthly fee, keeps all data`);
   }
+  if (isLinked && !isArchived) {
+    modes.push(DISCONNECT_MODE_CLOSE);
+    lines.push(`${modes.length}. Disconnect & close — for a bank that is finished. Opens the Accounts page, which shows what closing changes and anything in the way, and asks you to confirm there. Nothing is disconnected until you do`);
+  }
   modes.push('delete');
   lines.push(`${modes.length}. Hard delete — permanently removes bank, accounts, and ALL transactions (IRREVERSIBLE)`);
 
   const intro = isArchived
     ? `${bankName} is archived: it is not part of your books, but it stays connected and keeps syncing out of sight, so its monthly Plaid fee continues until you disconnect it.`
     : null;
+  const closedNote = isLinked ? _closedAccountsDisconnectNote(closedAccountNames) : null;
   const note = !isLinked && hasPlaidItem
     ? 'Disconnecting and keeping the data is offered once the bank finishes syncing.'
     : null;
@@ -750,6 +791,7 @@ function disconnectChoices({ bankName, connectionStatus, isArchived, hasPlaidIte
     `How would you like to disconnect ${bankName}?`,
     intro,
     lines.join('\n'),
+    closedNote,
     note,
     'Enter the number of your choice:',
   ].filter(Boolean).join('\n\n');
@@ -761,7 +803,7 @@ function disconnectChoices({ bankName, connectionStatus, isArchived, hasPlaidIte
  * The mode a typed choice picks, or null for anything else.
  * @param {{modes: Array<string>}} choices From disconnectChoices.
  * @param {string|null} typed
- * @returns {string|null}
+ * @returns {string|null} 'convert', 'delete' or DISCONNECT_MODE_CLOSE.
  */
 function disconnectModeForChoice(choices, typed) {
   const choiceNumber = Number.parseInt(String(typed || '').trim(), 10);

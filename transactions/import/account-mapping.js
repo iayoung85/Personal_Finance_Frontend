@@ -112,11 +112,17 @@ function _renderAccountMappingDropdown(csvName, currentMapping) {
   // Collect account IDs already mapped by OTHER CSV accounts (not this one)
   const usedAccountIds = _getUsedAccountIds(csvName);
 
+  // Only accounts a picker offers are listed. The account this row is
+  // already mapped to stays listed whatever its state, so a mapping made
+  // from one of the app's own files still shows what it points at.
+  const listedAccounts = accounts.filter(accountRecord =>
+    isAccountOffered(accountRecord) || accountRecord.account_id === selectedTarget);
+
   // Group existing accounts by bank, sort alphabetically by label
-  const offlineAccounts = accounts
+  const offlineAccounts = listedAccounts
     .filter(accountRecord => accountRecord.connection_status !== 'linked')
     .sort((a, b) => _buildAccountLabel(a).localeCompare(_buildAccountLabel(b)));
-  const linkedAccounts = accounts
+  const linkedAccounts = listedAccounts
     .filter(accountRecord => accountRecord.connection_status === 'linked')
     .sort((a, b) => _buildAccountLabel(a).localeCompare(_buildAccountLabel(b)));
 
@@ -767,7 +773,7 @@ function _autoSuggestAccountMappings() {
   _importAutoSuggestApplied = true;
 
   // Build a lookup of all app accounts with normalized search tokens
-  const appAccounts = accounts.map(acct => ({
+  const appAccounts = accounts.filter(isAccountOffered).map(acct => ({
     account_id: acct.account_id,
     account_name: acct.account_name || '',
     custom_name: acct.custom_name || '',

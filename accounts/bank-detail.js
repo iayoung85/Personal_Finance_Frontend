@@ -42,13 +42,15 @@ function _buildBankDetailHtml(bank) {
   const childAccounts = bank.accounts || [];
   const activeCount = childAccounts.filter(acct => !acct.is_archived).length;
   const archivedCount = childAccounts.filter(acct => acct.is_archived).length;
+  const closedCount = childAccounts.filter(acct => acct.is_closed).length;
 
   // Badges
   const badges = [
     renderOriginBadge(bank.origin),
     renderConnectionBadge(bank.connection_status),
     renderHealthBadge(bank.connection_status, bank.item_health),
-    renderArchivedBadge(bank.is_archived)
+    renderArchivedBadge(bank.is_archived),
+    renderClosedBadge(isBankClosed(bank))
   ].filter(Boolean).join(' ');
 
   // Bank total balance (sum of child accounts)
@@ -82,6 +84,7 @@ function _buildBankDetailHtml(bank) {
             <div class="account-count-breakdown">
               <span>${activeCount} active</span>
               ${archivedCount > 0 ? `<span style="color:#f9a825;">${archivedCount} archived</span>` : ''}
+              ${closedCount > 0 ? `<span style="color: var(--text-muted);">${closedCount} closed</span>` : ''}
             </div>
           </span>
         </div>
@@ -200,12 +203,13 @@ function _buildBankAccountsList(bank) {
     const balance = parseFloat(account.current_balance) || 0;
     const balanceStr = formatCurrency(balance);
     const archivedTag = account.is_archived ? ' <span class="badge badge-archived" style="font-size:9px; padding:1px 4px;">Archived</span>' : '';
+    const closedTag = account.is_closed ? ' <span class="badge badge-closed" style="font-size:9px; padding:1px 4px;">Closed</span>' : '';
 
     html += `
       <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; background: var(--bg-surface-elevated); border: 1px solid var(--border-subtle); border-radius: 4px; cursor: pointer;"
            onclick="selectAccount('${account.account_id}')">
         <span style="font-size: 13px; color: var(--text-primary);">
-          ${_escapeHtml(displayName)}${archivedTag}
+          ${_escapeHtml(displayName)}${archivedTag}${closedTag}
           <span class="account-type-badge" style="margin-left: 4px;">${account.account_subcategory || account.account_category || ''}</span>
         </span>
         <span style="font-size: 13px; font-weight: 500; ${balance < 0 ? 'color: var(--color-negative);' : 'color: var(--color-positive);'}">${balanceStr}</span>
@@ -255,6 +259,26 @@ function _buildBankActions(bank) {
       'Dormant accounts were created because this bank was connected with investments-only billing. Activating tells Plaid to start the transactions product. After activation, dormant accounts become fully linked and any manual transactions you entered will be reconciled against the Plaid transaction history.'
     );
   }
+
+  // ── Close Bank ──
+  // Opens the dialog in its closing mode, account by account. A bank has no
+  // closed flag and so no reopen: each account is reopened from its own page.
+  const closeBankBlockedReason = closeBankDisabledReason(bank);
+  const closeBankButton = closeBankBlockedReason
+    ? `<span class="action-disabled-wrap" title="${_escapeHtml(closeBankBlockedReason)}"><button class="btn-warn btn-sm" disabled>Close</button></span>`
+    : `<button class="btn-warn btn-sm" onclick="openCloseDialog(ARCHIVE_SCOPE_BANK, '${bank.bank_id}')">Close</button>`;
+  actions += _actionItem(
+    'Close Bank',
+    closeBankBlockedReason
+      || (bank.connection_status === 'linked'
+        ? 'For a bank of yours that is finished. Closes every account under it and disconnects it from Plaid. Transactions stay in every list, report and total.'
+        : 'For a bank of yours that is finished. Closes every account under it. Transactions stay in every list, report and total.'),
+    closeBankButton,
+    'info-close-bank',
+    bank.connection_status === 'linked'
+      ? 'Shows what will change first, account by account. Every account must be finished: a zero balance, no active bill, no transaction still waiting on you, and no pending bank transaction. Once all of them pass, the bank is disconnected from Plaid, which stops its sync and its monthly fee, and every account is closed. If one account is not finished, nothing is closed and the bank stays connected. To reopen, open an account and use Reopen.'
+      : 'Shows what will change first, account by account. Every account must be finished: a zero balance, no active bill, and no transaction still waiting on you. If one account is not finished, nothing is closed. To reopen, open an account and use Reopen.'
+  );
 
   // ── Archive / Unarchive Bank ──
   // Both open the archive dialog, which says what will change before it is sent.

@@ -715,7 +715,7 @@ function _showTransferAccountAutocomplete(list, rawQuery, txnId) {
   // Filter accounts: exclude the transaction's own account (can't transfer to self)
   const matchingAccounts = accounts.filter(acc => {
     if (acc.account_id === currentAccountId) return false;
-    if (acc.is_archived) return false;
+    if (!isAccountOffered(acc)) return false;
     if (!accountQuery) return true; // show all accounts when just "[" is typed
     const displayName = _buildAccountDisplayName(acc).toLowerCase();
     const accountName = (acc.account_name || '').toLowerCase();

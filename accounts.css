@@ -284,6 +284,11 @@ body {
 .sidebar-account-item.archived {
   opacity: 0.55;
 }
+/* A bank whose every account is closed is still the user's, so it is
+   quieter than a live bank and less faded than an archived one. */
+.sidebar-bank-item.closed {
+  opacity: 0.75;
+}
 
 /* Add account button */
 .sidebar-add-btn {
@@ -382,6 +387,7 @@ body {
 .badge-archived       { background: var(--color-warning-bg); color: var(--color-warning); }
 .badge-category       { background: var(--bg-selected); color: var(--accent-link); }
 .badge-hidden         { background: var(--bg-selected); color: var(--text-secondary); }
+.badge-closed         { background: var(--bg-surface-elevated); color: var(--text-muted); border: 1px solid var(--border-primary); }
 .badge-holdings-hidden { background: var(--color-info-bg); color: var(--accent-link); }
 
 /* ── Metadata Grid ────────────────────────────────────────── */
@@ -1014,6 +1020,29 @@ details[open] > .collapsible-trigger::before {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.5;
+}
+
+/* A bank's or a set's refusal: each blocked account with its own reason. */
+.archive-refusal-accounts {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.modal-body .archive-refusal-detail {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.archive-refusal-heading {
+  margin: 10px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
 }
 
 .archive-bill-list {

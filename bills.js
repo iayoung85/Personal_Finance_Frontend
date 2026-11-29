@@ -692,8 +692,9 @@ async function toggleBill(billId) {
     await reloadBills();
     setTimeout(clearStatus, 2000);
   } catch (toggleError) {
-    // An archived account's refusal is a whole sentence that says what to do.
-    const message = toggleError.reason === 'bill_account_archived'
+    // An archived or closed account's refusal is a whole sentence that says
+    // what to do.
+    const message = isBillAccountRefusal(toggleError.reason)
       ? toggleError.message
       : `Failed to toggle bill: ${toggleError.message}`;
     showStatus(message, 'error');

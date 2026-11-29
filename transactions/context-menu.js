@@ -518,7 +518,23 @@ function _lockMatchBehindEarlierOccurrence(items, txnData, allTransactions) {
 
 function _buildMenuItems(txnData) {
   const heldTransactions = typeof transactions === 'undefined' ? [] : transactions;
-  return _lockMatchBehindEarlierOccurrence(_buildMenuItemsForRow(txnData), txnData, heldTransactions);
+  const items = _lockMatchBehindEarlierOccurrence(_buildMenuItemsForRow(txnData), txnData, heldTransactions);
+  return lockClosedAccountMenuItems(items, _closedBlockForMenuRow(txnData));
+}
+
+/**
+ * Whether a closed account freezes the right-clicked row. A split piece
+ * answers for its parent, and a row the cache cannot find falls back to the
+ * account its row attributes name.
+ *
+ * @param {Object} txnData - Context data for the right-clicked row.
+ * @returns {{code: string, reason: string}|null}
+ */
+function _closedBlockForMenuRow(txnData) {
+  const heldAccounts = typeof accounts === 'undefined' ? [] : accounts;
+  const heldRow = (txnData && (txnData.parentTransaction || txnData.localTransaction)) || {};
+  const menuRow = { ...heldRow, account_id: heldRow.account_id || (txnData && txnData.accountId) || '' };
+  return closedAccountEditBlock(menuRow, heldAccounts);
 }
 
 function _buildMenuItemsForRow(txnData) {
@@ -1089,7 +1105,7 @@ async function _handleContextEditSchedule(txnData) {
  */
 function _openInlineBillModal(billId, extraOptions) {
   const billModalAccounts = accounts
-    .filter(acct => !acct.is_archived && !acct.is_hidden)
+    .filter(isAccountOffered)
     .sort((a, b) => {
       const nameA = a.bank_name ? `${a.bank_name} - ${a.custom_name || a.account_name}` : (a.custom_name || a.account_name || '');
       const nameB = b.bank_name ? `${b.bank_name} - ${b.custom_name || b.account_name}` : (b.custom_name || b.account_name || '');

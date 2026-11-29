@@ -134,12 +134,20 @@ function _handleInlineClick(event) {
   // While a force-match or match target is being chosen, a click on a row picks it.
   if (typeof isPickModeActive === 'function' && isPickModeActive()) return;
 
-  const targetCell = event.target.closest('td[data-field]');
+  // A cell a closed account freezes carries no data-field, so it is looked
+  // for in the same step as an editable one.
+  const targetCell = event.target.closest('td[data-field], td[data-closed-lock]');
   if (!targetCell) return;
 
   const interactiveTag = event.target.tagName.toLowerCase();
   if (['input', 'select', 'textarea', 'button'].includes(interactiveTag)) return;
   if (event.target.closest('button') || event.target.closest('input')) return;
+
+  // A frozen cell opens no editor; it says why instead.
+  if (targetCell.hasAttribute('data-closed-lock')) {
+    showStatus(targetCell.getAttribute('title'), 'warning');
+    return;
+  }
 
   // In the two-line description cell, only open the merchant name editor when
   // the user clicks directly on the merchant text itself. Clicks anywhere else

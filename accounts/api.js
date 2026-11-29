@@ -158,10 +158,10 @@ async function apiCreateAccount(payload) {
 }
 
 /**
- * Update account fields (custom_name, account_category, account_subcategory, is_archived, notes, currency).
+ * Update account fields (custom_name, account_category, account_subcategory, is_archived, is_closed, notes, currency).
  * With `is_archived`, the response also carries `unlinked_transfers`,
- * `catch_all_label` and `bank_unarchived`. A refusal throws with its body on
- * `payload`.
+ * `catch_all_label` and `bank_unarchived`. With `is_closed: false` it
+ * carries `paused_bills`. A refusal throws with its body on `payload`.
  */
 async function apiUpdateAccount(accountId, fields) {
   const response = await authenticatedFetch(`${BACKEND_URL}/api/accounts/${accountId}`, {
@@ -200,6 +200,25 @@ async function apiFetchArchivePreview(scope, subjectId) {
   const path = scope === 'bank'
     ? `/api/accounts/banks/${encodeURIComponent(subjectId)}/archive-preview`
     : `/api/accounts/${encodeURIComponent(subjectId)}/archive-preview`;
+  const response = await authenticatedFetch(`${BACKEND_URL}${path}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || 'Could not load what this will change.');
+  }
+  return data;
+}
+
+/**
+ * Whether an account or a bank can be closed and what blocks it, or for a
+ * closed account what reopening leaves. Writes nothing and never asks Plaid.
+ * @param {string} scope 'account' or 'bank'.
+ * @param {string} subjectId The account or bank id.
+ * @returns {Promise<object>} The preview body.
+ */
+async function apiFetchClosePreview(scope, subjectId) {
+  const path = scope === 'bank'
+    ? `/api/accounts/banks/${encodeURIComponent(subjectId)}/close-preview`
+    : `/api/accounts/${encodeURIComponent(subjectId)}/close-preview`;
   const response = await authenticatedFetch(`${BACKEND_URL}${path}`);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -400,6 +419,23 @@ async function apiArchiveBank(bankId) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw _apiRefusalError(data, 'Failed to archive bank');
+  }
+  return data;
+}
+
+/**
+ * Close every account under a bank, and disconnect the bank from Plaid
+ * when it is linked. All of it or none. A refusal throws with its body on
+ * `payload`.
+ */
+async function apiCloseBank(bankId) {
+  const response = await authenticatedFetch(
+    `${BACKEND_URL}/api/accounts/banks/${encodeURIComponent(bankId)}/close`,
+    { method: 'POST' }
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw _apiRefusalError(data, 'Failed to close bank');
   }
   return data;
 }

@@ -37,6 +37,17 @@ function parseTransactionsDeepLink(queryString) {
 }
 
 /**
+ * Whether the address asks for the Resolution Center to be opened. An
+ * orphaned transaction is listed nowhere else, so a link to one leads here.
+ *
+ * @param {string} queryString The address's query string, with or without "?".
+ * @returns {boolean}
+ */
+function opensResolutionCenterLink(queryString) {
+  return new URLSearchParams(queryString || '').get('resolution') === 'open';
+}
+
+/**
  * What the page shows and what it saves on load. A deep link shows every
  * date and every account for this load only: the saved date filter and
  * account are shared with the user's other tabs, so they are left as they are.

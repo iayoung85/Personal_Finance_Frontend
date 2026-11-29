@@ -202,6 +202,35 @@ function _normalizeFieldName(name) {
 }
 
 /**
+ * The transaction a search names outright: the id when the whole search is
+ * one `txn:<id>` term, which is what a link to a single transaction carries.
+ * Any other search, a second term or a negated one names no single row.
+ *
+ * @param {Array<{type: string, negate: boolean, field?: string, value: string}>} tokens From parseSearchQuery.
+ * @returns {string} The id in lower case, or '' when the search names no single transaction.
+ */
+function searchedTransactionId(tokens) {
+  if (!Array.isArray(tokens) || tokens.length !== 1) return '';
+  const token = tokens[0];
+  if (token.type !== 'field' || token.field !== 'transaction_id' || token.negate) return '';
+  return String(token.value || '').trim().toLowerCase();
+}
+
+/**
+ * Whether a row is the one a single-transaction search names: its id is the
+ * searched id whole, not a fragment of it. Such a row is listed even when
+ * it is dated past the forecast, since the user asked for it by id.
+ *
+ * @param {{transaction_id?: string}|null} txn
+ * @param {string} searchedId From searchedTransactionId.
+ * @returns {boolean}
+ */
+function isSearchedTransaction(txn, searchedId) {
+  if (!searchedId || !txn || txn.transaction_id === undefined || txn.transaction_id === null) return false;
+  return String(txn.transaction_id).toLowerCase() === searchedId;
+}
+
+/**
  * Parse amount comparison operators (>, <, >=, <=, .., =) from the value string.
  * Mutates the token in-place with comparison type and cleaned numeric value.
  *

@@ -237,13 +237,13 @@ async function loadCategorizationData(forceNetwork = false) {
     overrides = responses[4].ok ? (overridesData.overrides_by_category || []) : [];
 
     // Build account options for account-scoped rules.
-    // Exclude archived/hidden accounts so users only target active ones.
+    // Only accounts a picker offers, so users target accounts still in use.
     ruleAccountOptions = [];
     if (responses[5].ok && banksData.banks) {
       for (const bank of banksData.banks) {
         if (bank.is_archived) continue;
         for (const account of (bank.accounts || [])) {
-          if (account.is_archived || account.is_hidden) continue;
+          if (!isAccountOffered(account)) continue;
           ruleAccountOptions.push({
             account_id: account.account_id,
             display_name: `${account.custom_name || account.account_name || 'Unknown'} (${bank.custom_name || bank.bank_name || 'Unknown Bank'})`,

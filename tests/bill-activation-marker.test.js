@@ -7,11 +7,11 @@ const vm = require('node:vm');
 const box = { module: { exports: {} } };
 vm.runInNewContext(
   `${fs.readFileSync(path.join(__dirname, '..', 'bills/bill-status.js'), 'utf8')}\n`
-    + 'module.exports = { billActivationMarker, billModalToggleState };',
+    + 'module.exports = { billActivationMarker, billModalToggleState, isBillAccountRefusal };',
   box,
   { filename: 'bill-status.js' },
 );
-const { billActivationMarker, billModalToggleState } = box.module.exports;
+const { billActivationMarker, billModalToggleState, isBillAccountRefusal } = box.module.exports;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const problem = {
@@ -58,3 +58,48 @@ test('a bill still on keeps an enabled Pause in the modal even with an activatio
   assert.deepEqual(plain(billModalToggleState({ is_active: true, activation_problem: problem })),
     { label: 'Pause bill', disabled: false, reason: '' });
 });
+
+// ── A bill whose account is closed ──────────────────────────
+
+const closedProblem = {
+  code: 'bill_account_closed',
+  message: "This bill's account is closed. Reopen it, or pick another account for this bill.",
+  account_name: 'AAA Groceries',
+  direction: 'paying',
+};
+
+test('a paused bill on a closed account is marked and Resume is disabled with the API sentence', () => {
+  assert.deepEqual(plain(billActivationMarker({ is_active: false, activation_problem: closedProblem })), {
+    label: 'Paused: account closed',
+    reason: closedProblem.message,
+    toggleDisabled: true,
+  });
+  assert.deepEqual(plain(billModalToggleState({ is_active: false, activation_problem: closedProblem })),
+    { label: 'Resume bill', disabled: true, reason: closedProblem.message });
+});
+
+test('a bill still on while its account is closed keeps Pause and carries the reason', () => {
+  assert.deepEqual(plain(billActivationMarker({ is_active: true, activation_problem: closedProblem })), {
+    label: 'Account closed',
+    reason: closedProblem.message,
+    toggleDisabled: false,
+  });
+});
+
+test('a problem code this page does not know still blocks Resume, worded plainly', () => {
+  const unknown = { code: 'bill_account_frozen', message: 'This bill cannot run right now.' };
+  assert.deepEqual(plain(billActivationMarker({ is_active: false, activation_problem: unknown })), {
+    label: 'Paused: account unavailable',
+    reason: 'This bill cannot run right now.',
+    toggleDisabled: true,
+  });
+});
+
+test('the archived and closed refusals are the ones shown as whole sentences', () => {
+  assert.equal(isBillAccountRefusal('bill_account_archived'), true);
+  assert.equal(isBillAccountRefusal('bill_account_closed'), true);
+  assert.equal(isBillAccountRefusal('something_else'), false);
+  assert.equal(isBillAccountRefusal(null), false);
+  assert.equal(isBillAccountRefusal('toString'), false);
+});
+

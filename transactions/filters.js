@@ -117,6 +117,29 @@ function _isFutureTxnPastForecastHorizon(txn, txnType, todayDateStr, forecastEnd
   return txn.date > forecastEndDateStr;
 }
 
+/**
+ * Whether the forecast horizon keeps a row out of the list. A row the
+ * search names by its whole id is never kept out: a link to one transaction
+ * has to show it, wherever its date falls.
+ *
+ * @param {Object} txn
+ * @param {string} txnType
+ * @param {string} todayDateStr - YYYY-MM-DD.
+ * @param {string} forecastEndDateStr - YYYY-MM-DD.
+ * @param {boolean} isSearchedRow - From isSearchedTransaction.
+ * @returns {{leftOut: boolean, listedPastHorizon: boolean}} leftOut: the
+ *   horizon removes the row. listedPastHorizon: the row is past the horizon
+ *   and listed anyway, so the date range, which ends at the horizon, must
+ *   not remove it either.
+ */
+function forecastHorizonRuling(txn, txnType, todayDateStr, forecastEndDateStr, isSearchedRow) {
+  const pastHorizon = _isFutureTxnPastForecastHorizon(txn, txnType, todayDateStr, forecastEndDateStr);
+  return {
+    leftOut: pastHorizon && !isSearchedRow,
+    listedPastHorizon: pastHorizon && Boolean(isSearchedRow),
+  };
+}
+
 function _refreshDateFilterWindowForForecastHorizon() {
   const activeFilter = _activeDateFilterName();
 

@@ -432,6 +432,12 @@ body[data-nav-mode="collapsed"] .page-header {
   background: var(--color-warning-bg);
 }
 
+/* A menu item that leads to another page is a link, drawn like the rest. */
+a.account-ctx-item {
+  display: block;
+  text-decoration: none;
+}
+
 .account-ctx-separator {
   height: 1px;
   margin: 4px 8px;
@@ -495,6 +501,27 @@ body[data-nav-mode="collapsed"] .page-header {
 .sidebar-hidden-account-item:hover {
   opacity: 1;
   border-color: var(--border-primary);
+}
+
+/* The Closed sub-list inside Hidden Accounts: a quiet heading, then rows
+   drawn like the hidden ones. */
+.sidebar-closed-subtitle {
+  margin: 8px 4px 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-primary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.sidebar-closed-hidden-tag {
+  flex-shrink: 0;
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--text-muted);
 }
 
 .sidebar-hidden-account-name {
@@ -4253,6 +4280,29 @@ tr.bank-suspect-row td:first-child {
 
 .delete-transaction-btn:active {
   color: var(--color-danger-muted);
+}
+
+/* A closed account freezes a row's date, amount and Delete. Each stays in
+   place and says why on hover. */
+.delete-transaction-btn:disabled {
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.delete-transaction-btn:disabled:hover {
+  background: none;
+}
+
+.closed-lock-wrap {
+  display: inline-block;
+  cursor: not-allowed;
+}
+
+/* The figures keep their color, so a closed account's history reads as
+   before; only the editing affordance goes. */
+td[data-closed-lock] {
+  cursor: not-allowed;
 }
 
 /* Split Badge — compact icon-only style in description cell */

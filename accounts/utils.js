@@ -99,6 +99,73 @@ function renderArchivedBadge(isArchived) {
 }
 
 /**
+ * Create HTML for a closed badge (shown when is_closed=true).
+ */
+function renderClosedBadge(isClosed) {
+  if (!isClosed) return '';
+  return '<span class="badge badge-closed">Closed</span>';
+}
+
+/**
+ * Whether a bank counts as closed. A bank has no closed flag of its own:
+ * it is closed when it has accounts and every one of them is.
+ * @param {{accounts?: Array<{is_closed?: boolean}>}} bank A bank from GET /api/accounts/banks.
+ * @returns {boolean}
+ */
+function isBankClosed(bank) {
+  const childAccounts = (bank && bank.accounts) || [];
+  if (childAccounts.length === 0) return false;
+  return childAccounts.every(account => Boolean(account.is_closed));
+}
+
+/**
+ * Split the banks the sidebar lists into its three groups. An archived bank
+ * is not the user's, so it goes under Archived whether or not its accounts
+ * are closed.
+ * @param {Array<object>} banks In the order to list them.
+ * @returns {{active: Array<object>, closed: Array<object>, archived: Array<object>}}
+ */
+function groupBanksForSidebar(banks) {
+  const groups = { active: [], closed: [], archived: [] };
+  (banks || []).forEach(bank => {
+    if (bank.is_archived) groups.archived.push(bank);
+    else if (isBankClosed(bank)) groups.closed.push(bank);
+    else groups.active.push(bank);
+  });
+  return groups;
+}
+
+// Shown on each control the API refuses while an account is closed.
+const CLOSED_ACCOUNT_ACTION_REASON = 'This account is closed. Reopen first.';
+
+/**
+ * Whether changing an account's type from one category to another is the
+ * switch to or from an investment account, which rebuilds its rows.
+ * @param {string} currentCategory
+ * @param {string} newCategory
+ * @returns {boolean}
+ */
+function isInvestmentSwitch(currentCategory, newCategory) {
+  return (currentCategory === 'investment') !== (newCategory === 'investment');
+}
+
+/**
+ * Why the Close Bank button cannot be pressed, or '' when it can.
+ * A bank whose accounts are all closed still offers Close while it is
+ * linked, since closing it is what disconnects it.
+ * @param {{accounts?: Array<object>, connection_status?: string}} bank
+ * @returns {string}
+ */
+function closeBankDisabledReason(bank) {
+  const childAccounts = (bank && bank.accounts) || [];
+  if (childAccounts.length === 0) return 'This bank has no accounts to close.';
+  if (isBankClosed(bank) && bank.connection_status !== 'linked') {
+    return 'Every account under this bank is closed already. Reopen an account from its own page.';
+  }
+  return '';
+}
+
+/**
  * Create HTML for a category badge.
  */
 function renderCategoryBadge(category) {

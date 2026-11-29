@@ -302,8 +302,17 @@ function _renderCsvPreview(preview) {
   const accounts = preview.accounts || [];
   const unmapped = preview.unmapped_csv_accounts || [];
   const canImport = preview.can_import;
+  const closedRefusal = csvClosedAccountRefusal(preview);
 
   let html = '<h3 style="margin: 0 0 8px;">CSV Preview</h3>';
+
+  // The reason the file is not imported goes on top, in the server's words.
+  if (closedRefusal) {
+    html += '<div role="alert" style="background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); color: var(--color-danger); padding: 10px; border-radius: 6px; margin-bottom: 12px; font-size: 13px;">';
+    html += `<strong>This file cannot be imported.</strong> ${_escapeHtmlInv(closedRefusal)}`;
+    html += ' Nothing in the file is imported while it lists a closed account. To reopen an account, open it on the <a href="accounts.html">Accounts</a> page.';
+    html += '</div>';
+  }
 
   if (accounts.length > 0) {
     html += '<table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px;">';
@@ -315,7 +324,10 @@ function _renderCsvPreview(preview) {
         ? `${acct.csv_account_name} (${acct.csv_account_number})`
         : acct.csv_account_number;
       html += `<tr>`;
-      html += `<td style="padding: 4px 8px;">${_escapeHtmlInv(displayName)}</td>`;
+      const closedMark = acct.mapped_account_closed
+        ? ' <span style="font-size: 11px; color: var(--color-danger);">(closed)</span>'
+        : '';
+      html += `<td style="padding: 4px 8px;">${_escapeHtmlInv(displayName)}${closedMark}</td>`;
       html += `<td style="padding: 4px 8px; text-align: right;">${acct.holdings_count}</td>`;
       html += `<td style="padding: 4px 8px; text-align: right;">$${parseFloat(acct.total_value || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>`;
       html += `</tr>`;
@@ -334,11 +346,14 @@ function _renderCsvPreview(preview) {
     html += '</ul></div>';
   }
 
-  if (canImport) {
+  if (canImport && !closedRefusal) {
     html += '<p style="font-size: 13px; color: var(--text-secondary);">This will overwrite existing CSV holdings for the matched accounts.</p>';
     importBtn.disabled = false;
+    importBtn.title = '';
   } else {
+    // Import stays on screen, disabled, with the reason on it.
     importBtn.disabled = true;
+    importBtn.title = closedRefusal;
   }
 
   container.innerHTML = html;

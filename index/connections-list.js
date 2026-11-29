@@ -110,7 +110,7 @@ const IndexConnectionsList = (() => {
     const visibleBanks = ownBanks.filter(bank => !_isEmptyManualBank(bank));
 
     if (!visibleBanks.length) {
-      listElement.innerHTML = '<p class="banks-empty-state">No visible banks. All banks have only hidden or archived accounts.</p>'
+      listElement.innerHTML = '<p class="banks-empty-state">No visible banks. All banks have only hidden, closed or archived accounts.</p>'
         + archivedGroupHtml;
       return;
     }
@@ -212,8 +212,10 @@ const IndexConnectionsList = (() => {
   // ── Rendering helpers ──────────────────────────────────
 
   /**
-   * Manual or converted banks where every account is hidden or archived
-   * are not useful on the dashboard — manage them from accounts.html.
+   * Manual or converted banks where every account is hidden, closed or
+   * archived are not useful on the dashboard — manage them from
+   * accounts.html. Those are the accounts no picker offers, so the one
+   * definition of "offered" is asked.
    */
   function _isEmptyManualBank(bank) {
     const isManualOrConverted = bank.connection_status === 'manual' || bank.connection_status === 'converted';
@@ -222,7 +224,7 @@ const IndexConnectionsList = (() => {
     const accounts = bank.accounts || [];
     if (accounts.length === 0) return true;
 
-    return accounts.every(acc => acc.is_hidden || acc.is_archived);
+    return accounts.every(acc => !isAccountOffered(acc));
   }
 
   function _renderBankList(banks) {
@@ -257,18 +259,22 @@ const IndexConnectionsList = (() => {
   }
 
   /**
-   * Render hidden/archived account counts alongside the active count so the
+   * Render hidden/closed/archived account counts alongside the active count so the
    * user can tell at a glance whether a bank row is hiding accounts behind
    * the default filter.
    */
   function _renderAccountCountBreakdown(bank) {
     const hiddenCount = bank.hidden_account_count || 0;
+    const closedCount = bank.closed_account_count || 0;
     const archivedCount = bank.archived_account_count || 0;
-    if (hiddenCount === 0 && archivedCount === 0) return '';
+    if (hiddenCount === 0 && closedCount === 0 && archivedCount === 0) return '';
 
     const parts = [];
     if (hiddenCount > 0) {
       parts.push(`<span class="bank-account-count bank-account-count-hidden" title="Accounts hidden from the default view">${hiddenCount} hidden</span>`);
+    }
+    if (closedCount > 0) {
+      parts.push(`<span class="bank-account-count bank-account-count-hidden" title="Accounts of yours that are finished">${closedCount} closed</span>`);
     }
     if (archivedCount > 0) {
       parts.push(`<span class="bank-account-count bank-account-count-archived" title="Archived accounts">${archivedCount} archived</span>`);
@@ -612,9 +618,11 @@ const IndexConnectionsList = (() => {
 
   /**
    * Disconnect flow — a numbered choice (see disconnectChoices):
-   * 1. Disconnect and keep the data (linked banks only). An archived bank
-   *    stays archived and leaves the dashboard.
-   * 2. Hard delete (irreversible)
+   * - Disconnect and keep the data (linked banks only). An archived bank
+   *   stays archived and leaves the dashboard.
+   * - Disconnect and close (linked banks of the user's own): leads to Close
+   *   Bank on the Accounts page.
+   * - Hard delete (irreversible)
    */
   async function handleDisconnect(bankId, bankName, connectionStatus, itemId) {
     if (!IndexState.getAuthToken()) {
@@ -629,6 +637,7 @@ const IndexConnectionsList = (() => {
       connectionStatus,
       isArchived,
       hasPlaidItem: Boolean(itemId),
+      closedAccountNames: closedAccountNamesOfBank(listedBank),
     });
 
     const choice = prompt(choices.promptText);
@@ -637,6 +646,13 @@ const IndexConnectionsList = (() => {
     const mode = disconnectModeForChoice(choices, choice);
     if (!mode) {
       _say('Invalid choice. Please try again.', 'error');
+      return;
+    }
+
+    // Disconnect and close is confirmed on the Accounts page, in the dialog
+    // that lists what blocks a close before the bank is disconnected.
+    if (mode === DISCONNECT_MODE_CLOSE) {
+      window.location.href = closeDialogHref(CLOSE_DIALOG_LINK_BANK, bankId);
       return;
     }
 

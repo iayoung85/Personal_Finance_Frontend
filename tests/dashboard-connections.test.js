@@ -16,7 +16,7 @@ vm.runInNewContext(
     + 'lostMatchingQuestionText, matchingWaitingHtml, '
     + 'refreshSavedUpdatePayload, matchingCandidateOptions, matchingDraftForSave, pruneMatchingDrafts, '
     + 'pickToRestore, suggestedPickFor, matchingRefusalView, disconnectChoices, disconnectModeForChoice, '
-    + 'disconnectSuccessMessage, MATCHING_CREATE_NEW };',
+    + 'disconnectSuccessMessage, closedAccountNamesOfBank, DISCONNECT_MODE_CLOSE, MATCHING_CREATE_NEW };',
   rulesBox,
   { filename: 'connections-rules.js' },
 );
@@ -309,12 +309,58 @@ test('an active_bills refusal links to the Accounts and Bills pages', () => {
 
 test('the Disconnect prompt no longer offers to archive', () => {
   const choices = rules.disconnectChoices({ bankName: 'Chase', connectionStatus: 'linked', isArchived: false, hasPlaidItem: true });
-  assert.deepEqual(plain(choices.modes), ['convert', 'delete']);
+  assert.deepEqual(plain(choices.modes), ['convert', 'close', 'delete']);
   assert.doesNotMatch(choices.promptText, /archive/i);
   assert.equal(rules.disconnectModeForChoice(choices, ' 1 '), 'convert');
-  assert.equal(rules.disconnectModeForChoice(choices, '2'), 'delete');
-  assert.equal(rules.disconnectModeForChoice(choices, '3'), null);
+  assert.equal(rules.disconnectModeForChoice(choices, '2'), 'close');
+  assert.equal(rules.disconnectModeForChoice(choices, '3'), 'delete');
+  assert.equal(rules.disconnectModeForChoice(choices, '4'), null);
   assert.equal(rules.disconnectModeForChoice(choices, 'x'), null);
+});
+
+test('a linked bank of your own is offered disconnect and close, which leads to the Accounts page', () => {
+  const choices = rules.disconnectChoices({ bankName: 'Chase', connectionStatus: 'linked', isArchived: false, hasPlaidItem: true });
+  assert.equal(rules.DISCONNECT_MODE_CLOSE, 'close');
+  assert.match(choices.promptText, /\n2\. Disconnect & close — for a bank that is finished\. Opens the Accounts page, /);
+  assert.match(choices.promptText, /Nothing is disconnected until you do\n3\. Hard delete/);
+  assert.doesNotMatch(choices.promptText, /is closed\.|are closed\./);
+});
+
+test('an archived bank and a bank that is not linked are not offered disconnect and close', () => {
+  const archived = rules.disconnectChoices({ bankName: 'Partner Chase', connectionStatus: 'linked', isArchived: true, hasPlaidItem: true });
+  assert.deepEqual(plain(archived.modes), ['convert', 'delete']);
+  const converted = rules.disconnectChoices({ bankName: 'Old Bank', connectionStatus: 'converted', isArchived: false, hasPlaidItem: false });
+  assert.deepEqual(plain(converted.modes), ['delete']);
+  assert.doesNotMatch(converted.promptText, /Disconnect & close/);
+});
+
+test('the prompt says a closed account under the bank is converted with the rest and stays closed', () => {
+  const one = rules.disconnectChoices({
+    bankName: 'Chase', connectionStatus: 'linked', isArchived: false, hasPlaidItem: true, closedAccountNames: ['Old Card'],
+  });
+  assert.match(one.promptText,
+    /\n\nOld Card is closed\. Disconnecting converts it to a manual account with the rest, and it stays closed\.\n\nEnter the number/);
+  const two = rules.disconnectChoices({
+    bankName: 'Chase', connectionStatus: 'linked', isArchived: false, hasPlaidItem: true, closedAccountNames: ['Old Card', 'Old Savings'],
+  });
+  assert.match(two.promptText,
+    /Old Card, Old Savings are closed\. Disconnecting converts them to manual accounts with the rest, and they stay closed\./);
+  // A bank that is not linked cannot be converted, so there is nothing to say.
+  const manual = rules.disconnectChoices({
+    bankName: 'Cash', connectionStatus: 'manual', isArchived: false, hasPlaidItem: false, closedAccountNames: ['Old Card'],
+  });
+  assert.doesNotMatch(manual.promptText, /stays closed/);
+});
+
+test('the closed accounts of a bank are named as the user named them', () => {
+  assert.deepEqual(plain(rules.closedAccountNamesOfBank(bank('chase', {
+    accounts: [
+      account('chk'),
+      account('old', { is_closed: true, custom_name: 'Old Card' }),
+      account('sav', { is_closed: true, custom_name: null, account_name: 'Savings' }),
+    ],
+  }))), ['Old Card', 'Savings']);
+  assert.deepEqual(plain(rules.closedAccountNamesOfBank(null)), []);
 });
 
 test('a manual bank is offered hard delete only', () => {

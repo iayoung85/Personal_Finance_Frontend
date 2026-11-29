@@ -162,3 +162,64 @@ test('transfer_unlinked after a bank amount change says which side moved', () =>
   assert.equal(describeReviewReason(make('transfer_unlinked', onPartner)),
     "Its transfer pair with Checking was unlinked: Plaid changed the other side's amount from -$50.00 to -$52.00" + WHEN);
 });
+
+// ── A new bank row that reopened its closed account ─────────
+
+const REOPENED = 'New from Plaid. Its account was closed and has been reopened.';
+const reopened = (extra = {}) => ({ account_reopened: { paused_bill_count: 0, account_hidden: false, ...extra } });
+
+test('a row that reopened its account says so under plaid_new, pending or posted', () => {
+  assert.equal(describeReviewReason(make('plaid_new', reopened())), REOPENED + WHEN);
+  assert.equal(
+    describeReviewReason(make('plaid_new', reopened(), { pending: true })),
+    'New pending charge from Plaid. Its account was closed and has been reopened.' + WHEN,
+  );
+});
+
+test('the reopened sentence shows under plaid_posted_from_pending', () => {
+  const detail = { pending_plaid_transaction_id: 'x', ...reopened() };
+  assert.equal(describeReviewReason(make('plaid_posted_from_pending', detail)), REOPENED + WHEN);
+});
+
+test('the reopened sentence shows under plaid_modified and keeps what Plaid changed since', () => {
+  const detail = { changes: [{ field: 'status', from: 'pending', to: 'cleared' }], ...reopened() };
+  assert.equal(
+    describeReviewReason(make('plaid_modified', detail)),
+    REOPENED + ' Plaid has since cleared the pending charge.' + WHEN,
+  );
+  assert.equal(describeReviewReason(make('plaid_modified', reopened())), REOPENED + WHEN);
+});
+
+test('the reopened sentence shows under a reason code this client does not know', () => {
+  assert.equal(describeReviewReason(make('some_future_code', reopened())), REOPENED + WHEN);
+  assert.equal(describeReviewReason(make('some_future_code')), '');
+});
+
+test('it says where a hidden account is and how many of its bills are off', () => {
+  assert.equal(
+    describeReviewReason(make('plaid_new', reopened({ account_hidden: true }))),
+    REOPENED + ' The account is hidden, so it is listed under Hidden Accounts.' + WHEN,
+  );
+  assert.equal(
+    describeReviewReason(make('plaid_new', reopened({ paused_bill_count: 1 }))),
+    REOPENED + ' 1 bill on it is paused and stays paused.' + WHEN,
+  );
+  assert.equal(
+    describeReviewReason(make('plaid_new', reopened({ account_hidden: true, paused_bill_count: 3 }))),
+    REOPENED + ' The account is hidden, so it is listed under Hidden Accounts.'
+      + ' 3 bills on it are paused and stay paused.' + WHEN,
+  );
+});
+
+test('a new row on an account that was open reads as before', () => {
+  assert.equal(describeReviewReason(make('plaid_new', null)), 'New from Plaid' + WHEN);
+  assert.equal(describeReviewReason(make('plaid_new', {})), 'New from Plaid' + WHEN);
+});
+
+test('the dot title carries the reopened sentence above the action line', () => {
+  assert.equal(
+    unreviewedDotTitle(make('plaid_new', reopened())),
+    REOPENED + WHEN + '\nClick to mark reviewed',
+  );
+});
+

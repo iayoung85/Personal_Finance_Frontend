@@ -45,7 +45,8 @@ async function loadInvestmentAccounts() {
         current_balance: parseFloat(acc.current_balance) || 0,
         updated_at: acc.last_updated || null,
         holdings_hidden: acc.holdings_hidden || false,
-        is_hidden: acc.is_hidden || false
+        is_hidden: acc.is_hidden || false,
+        is_closed: acc.is_closed || false
       };
     });
 
@@ -71,8 +72,12 @@ function _normalizeProductList(products) {
 /**
  * An investment account is "visible" in the sidebar if it has Plaid
  * holdings syncing active OR it is an offline (manual/CSV) account.
+ * A closed account has no holdings, so it is never listed. It stays in
+ * investmentAccounts so its bank can still be picked for a holdings file,
+ * which is then refused with the reason.
  */
 function _isVisibleInvestmentAccount(acc) {
+  if (acc.is_closed) return false;
   return acc.status === 'active' || acc.status === 'offline';
 }
 

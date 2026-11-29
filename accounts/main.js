@@ -48,7 +48,38 @@ $(document).ready(async function () {
     openCreateAccountModal();
     window.history.replaceState(null, '', 'accounts.html');
   }
+
+  // 6. A link from another page that asks for the close dialog on an
+  // account or a bank: select it, then open the dialog on it.
+  const closeLink = parseCloseDialogLink(window.location.search);
+  if (closeLink) {
+    window.history.replaceState(null, '', 'accounts.html');
+    _openCloseDialogFromLink(closeLink);
+  }
 });
+
+/**
+ * Select what a close-dialog link names and open the dialog on it. An id
+ * this user does not have gets a message instead of an empty dialog.
+ * @param {{scope: string, subjectId: string}} closeLink From parseCloseDialogLink.
+ */
+function _openCloseDialogFromLink(closeLink) {
+  if (closeLink.scope === CLOSE_DIALOG_LINK_BANK) {
+    if (!banksCache.some(bank => bank.bank_id === closeLink.subjectId)) {
+      showToast('That bank was not found.', 'error');
+      return;
+    }
+    selectBank(closeLink.subjectId);
+    openCloseDialog(ARCHIVE_SCOPE_BANK, closeLink.subjectId);
+    return;
+  }
+  if (!accountsCache.some(account => account.account_id === closeLink.subjectId)) {
+    showToast('That account was not found.', 'error');
+    return;
+  }
+  selectAccount(closeLink.subjectId);
+  openCloseDialog(ARCHIVE_SCOPE_ACCOUNT, closeLink.subjectId);
+}
 
 // ── Data Reload Helper ───────────────────────────────────────
 

@@ -23,6 +23,8 @@ let showArchivedAccounts = false; // Controls sidebar visibility of archived ban
 // the sidebar does not fold a group the user opened.
 let archivedBanksExpanded = false;
 let archivedAccountsExpanded = false;
+// The same for the group of banks whose every account is closed.
+let closedBanksExpanded = false;
 
 // Pending confirmation action (used by confirm modal)
 let pendingConfirmAction = null;

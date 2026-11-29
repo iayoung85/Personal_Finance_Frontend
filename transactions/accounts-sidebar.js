@@ -502,6 +502,7 @@ async function loadAccounts(options = {}) {
       effective_mask: a.effective_mask || a.user_mask || a.mask || null,
       is_archived: a.is_archived || false,
       is_hidden: a.is_hidden || false,
+      is_closed: a.is_closed || false,
       billed_products: a.billed_products || [],
       available_products: a.available_products || [],
       // Backend-authoritative boundary for manual txn date guard (Problem 5 alignment)
@@ -662,13 +663,20 @@ function renderAccountsSidebar() {
     return sum + (account.current_balance || 0);
   }, 0);
 
-  // Separate visible vs hidden accounts
-  const visibleAccounts = accounts.filter(acc => !acc.is_hidden);
-  const hiddenAccounts = accounts.filter(acc => acc.is_hidden)
-    .sort((a, b) => _buildAccountDisplayName(a).localeCompare(_buildAccountDisplayName(b)));
+  // Where each account is drawn: among the categories, or inside the Hidden
+  // Accounts group as a hidden row or under its Closed sub-list.
+  const sidebarGroups = groupSidebarAccounts(accounts);
+  const byDisplayName = (a, b) => _buildAccountDisplayName(a).localeCompare(_buildAccountDisplayName(b));
+  const listedAccounts = sidebarGroups.listed;
+  const hiddenAccounts = [...sidebarGroups.hidden].sort(byDisplayName);
+  const closedAccounts = [...sidebarGroups.closed].sort(byDisplayName);
+  const hiddenGroupAccounts = hiddenAccounts.concat(closedAccounts);
 
-  // Compute total balance across visible accounts only
-  const totalBalance = sumAccountBalances(visibleAccounts);
+  // The totals are summed as before closing existed: every account that is
+  // not hidden counts, closed or open. A closed account is at zero, and
+  // closing must not be what changes a total.
+  const countedAccounts = accounts.filter(acc => !acc.is_hidden);
+  const totalBalance = sumAccountBalances(countedAccounts);
   const totalBalanceStr = formatSidebarCurrency(totalBalance);
 
   // Group accounts by category
@@ -686,7 +694,7 @@ function renderAccountsSidebar() {
     active: {},
   };
 
-  visibleAccounts.forEach(acc => {
+  listedAccounts.forEach(acc => {
     const cat = acc.account_category || 'asset';
     if (!grouped.active[cat]) {
       grouped.active[cat] = [];
@@ -704,8 +712,9 @@ function renderAccountsSidebar() {
   });
 
   const categoryTotals = {};
-  Object.keys(grouped.active).forEach(cat => {
-    categoryTotals[cat] = sumAccountBalances(grouped.active[cat]);
+  countedAccounts.forEach(acc => {
+    const cat = acc.account_category || 'asset';
+    categoryTotals[cat] = (categoryTotals[cat] || 0) + (acc.current_balance || 0);
   });
 
   const superCategoryDefinitions = [
@@ -786,26 +795,29 @@ function renderAccountsSidebar() {
     renderCategoryBlock(cat);
   });
 
-  // ===== HIDDEN ACCOUNTS TOGGLE & LIST =====
-  if (hiddenAccounts.length > 0) {
-    const hiddenTotal = sumAccountBalances(hiddenAccounts);
+  // ===== HIDDEN ACCOUNTS TOGGLE & LIST, WITH ITS CLOSED SUB-LIST =====
+  if (hiddenGroupAccounts.length > 0) {
+    // The total is the money the sums above leave out: the hidden accounts.
+    const hiddenTotal = sumAccountBalances(accounts.filter(acc => acc.is_hidden));
     const hiddenTotalStr = formatSidebarCurrency(hiddenTotal);
     const hiddenTotalClass = hiddenTotal < 0 ? 'sidebar-account-balance-negative' : 'sidebar-account-balance';
     const hiddenGroupLocked = _isHiddenGroupLocked(
-      selectedAccountMode, selectedAccountId, hiddenAccounts);
+      selectedAccountMode, selectedAccountId, hiddenGroupAccounts);
     const hiddenGroupOpen = _isHiddenGroupOpen(
-      _showHiddenAccounts, selectedAccountMode, selectedAccountId, hiddenAccounts);
+      _showHiddenAccounts, selectedAccountMode, selectedAccountId, hiddenGroupAccounts);
     const toggleClass = (hiddenGroupOpen ? 'expanded' : '') + (hiddenGroupLocked ? ' locked' : '');
-    const toggleTitle = hiddenGroupLocked ? ` title="${HIDDEN_GROUP_LOCKED_REASON}"` : '';
-    // Hidden accounts are collapsed by default, so their unreviewed rows need
-    // a count on the header or they sit unseen.
-    const hiddenUnreviewedCount = hiddenAccounts.reduce(
+    const toggleTitle = hiddenGroupLocked
+      ? ` title="${_hiddenGroupLockedReason(selectedAccountId, closedAccounts)}"`
+      : '';
+    // The group is collapsed by default, so its unreviewed rows need a count
+    // on the header or they sit unseen.
+    const hiddenUnreviewedCount = hiddenGroupAccounts.reduce(
       (total, acc) => total + _getUnreviewedCountForAccount(acc.account_id), 0);
     const hiddenUnreviewedBadge = _unreviewedBadgeHtml(
       hiddenUnreviewedCount, 'margin-left: 6px; vertical-align: middle;');
     html += `
       <div class="sidebar-hidden-toggle ${toggleClass}"${toggleTitle} onclick="_toggleHiddenAccountsView()">
-        <span>${_hiddenGroupMarkerHtml(hiddenGroupOpen, hiddenGroupLocked)} Hidden Accounts (${hiddenAccounts.length})</span>${hiddenUnreviewedBadge}
+        <span>${_hiddenGroupMarkerHtml(hiddenGroupOpen, hiddenGroupLocked)} Hidden Accounts (${hiddenGroupAccounts.length})</span>${hiddenUnreviewedBadge}
         <span class="${hiddenTotalClass}" style="margin-left: auto; font-size: 12px;">${hiddenTotalStr}</span>
       </div>
     `;
@@ -815,6 +827,12 @@ function renderAccountsSidebar() {
       hiddenAccounts.forEach(acc => {
         html += _renderHiddenAccountRow(acc, formatSidebarCurrency);
       });
+      if (closedAccounts.length > 0) {
+        html += `<div class="sidebar-closed-subtitle" title="${CLOSED_SUBLIST_HINT}">Closed (${closedAccounts.length})</div>`;
+        closedAccounts.forEach(acc => {
+          html += _renderHiddenAccountRow(acc, formatSidebarCurrency);
+        });
+      }
       html += '</div>';
     }
   }
@@ -928,7 +946,8 @@ const HIDDEN_GROUP_LOCKED_REASON =
  * does not show.
  * @param {string} mode - selectedAccountMode ('all' or 'single')
  * @param {string|null} selectedId - selectedAccountId
- * @param {Array<{account_id: string}>} hiddenAccounts
+ * @param {Array<{account_id: string}>} hiddenAccounts - every row of the
+ *   group: the hidden accounts and the Closed sub-list
  * @returns {boolean}
  */
 function _isHiddenGroupLocked(mode, selectedId, hiddenAccounts) {
@@ -962,10 +981,53 @@ function _hiddenGroupMarkerHtml(open, locked) {
 }
 
 /**
- * One clickable row of the Hidden Accounts group. A click selects the account
- * through the same selectAccount call a visible row makes; the Unhide button
- * stops its click so unhiding never moves the selection.
- * @param {object} acc - a hidden account
+ * Split the page's accounts into the sidebar's three lists. A closed
+ * account goes under Closed whether or not it is also hidden, so reopening
+ * it returns it to wherever its hidden flag puts it.
+ *
+ * @param {Array<{is_hidden?: boolean, is_closed?: boolean}>} accountList The page's accounts.
+ * @returns {{listed: Array<object>, hidden: Array<object>, closed: Array<object>}}
+ *   listed: drawn among the categories. hidden: the Hidden Accounts rows.
+ *   closed: the Closed sub-list inside Hidden Accounts.
+ */
+function groupSidebarAccounts(accountList) {
+  const groups = { listed: [], hidden: [], closed: [] };
+  (accountList || []).forEach(acc => {
+    if (acc.is_closed) groups.closed.push(acc);
+    else if (acc.is_hidden) groups.hidden.push(acc);
+    else groups.listed.push(acc);
+  });
+  return groups;
+}
+
+// Shown on hover over the Closed sub-list's heading.
+const CLOSED_SUBLIST_HINT =
+  'Accounts of yours that are finished. Their transactions stay in the list and the reports. '
+  + 'Right-click one to reopen it.';
+
+const CLOSED_GROUP_LOCKED_REASON =
+  'A closed account is selected, so this list stays open. '
+  + 'Select another account or All Accounts to collapse it.';
+
+/**
+ * Why the Hidden Accounts header cannot be collapsed right now.
+ * @param {string|null} selectedId - selectedAccountId
+ * @param {Array<{account_id: string}>} closedAccounts - the Closed sub-list
+ * @returns {string}
+ */
+function _hiddenGroupLockedReason(selectedId, closedAccounts) {
+  const closedIsSelected = (closedAccounts || []).some(acc => acc.account_id === selectedId);
+  return closedIsSelected ? CLOSED_GROUP_LOCKED_REASON : HIDDEN_GROUP_LOCKED_REASON;
+}
+
+/**
+ * One clickable row of the Hidden Accounts group, for a hidden account or
+ * for one in its Closed sub-list. A click selects the account through the
+ * same selectAccount call a visible row makes. A hidden row's Unhide button
+ * stops its click so unhiding never moves the selection. A closed row has
+ * no button: reopening is confirmed on the Accounts page and is offered
+ * from the row's right-click menu.
+ * @param {object} acc - a hidden or closed account
  * @param {function(number): string} formatSidebarCurrency
  * @returns {string} row markup
  */
@@ -976,6 +1038,15 @@ function _renderHiddenAccountRow(acc, formatSidebarCurrency) {
   const accBalanceClass = accBalance < 0 ? 'sidebar-account-balance-negative' : 'sidebar-account-balance';
   const isSelected = selectedAccountMode === 'single' && selectedAccountId === acc.account_id;
   const selectedClass = isSelected ? ' selected' : '';
+  let trailingControl = `<button class="sidebar-unhide-btn" title="Unhide account"
+                    onclick="event.stopPropagation(); _unhideAccount('${acc.account_id}')">
+              Unhide
+            </button>`;
+  if (acc.is_closed) {
+    trailingControl = acc.is_hidden
+      ? '<span class="sidebar-closed-hidden-tag" title="Hidden as well. Reopening it moves it to the rest of Hidden Accounts.">hidden</span>'
+      : '';
+  }
   return `
           <div class="sidebar-hidden-account-item${selectedClass}"
                data-account-id="${acc.account_id}"
@@ -984,10 +1055,7 @@ function _renderHiddenAccountRow(acc, formatSidebarCurrency) {
             <span class="sidebar-hidden-account-name" title="${displayName}">${displayName}</span>
             ${_unreviewedBadgeHtml(_getUnreviewedCountForAccount(acc.account_id), 'margin-left: 6px;')}
             ${accBalanceStr ? `<span class="${accBalanceClass}" style="font-size: 12px; white-space: nowrap; margin-left: 8px;">${accBalanceStr}</span>` : ''}
-            <button class="sidebar-unhide-btn" title="Unhide account"
-                    onclick="event.stopPropagation(); _unhideAccount('${acc.account_id}')">
-              Unhide
-            </button>
+            ${trailingControl}
           </div>
         `;
 }
@@ -1006,7 +1074,9 @@ function _showAccountContextMenu(event, accountId, isHidden) {
 
   let items = '';
 
-  if (isHidden) {
+  if (acc.is_closed) {
+    items += _closedAccountMenuItemsHtml(acc);
+  } else if (isHidden) {
     items += `<div class="account-ctx-item" onclick="_unhideAccount('${accountId}')">👁 Unhide Account</div>`;
   } else {
     // Rename
@@ -1043,6 +1113,24 @@ function _showAccountContextMenu(event, accountId, isHidden) {
     document.addEventListener('click', _dismissAccountContextMenu, { once: true });
     document.addEventListener('keydown', _handleAccountCtxEscape);
   }, 0);
+}
+
+/**
+ * The right-click menu of a row in the Closed sub-list. Reopen leads to the
+ * Accounts page, where the dialog lists what reopening leaves before it is
+ * sent. Unhide is offered for an account that is hidden as well, since the
+ * hidden flag decides where a reopened account goes.
+ * @param {{account_id: string, is_hidden?: boolean}} acc - a closed account
+ * @returns {string} menu item markup
+ */
+function _closedAccountMenuItemsHtml(acc) {
+  const reopenHref = closeDialogHref(CLOSE_DIALOG_LINK_ACCOUNT, acc.account_id);
+  let items = `<a class="account-ctx-item" href="${escapeHtml(reopenHref)}" title="Opens the Accounts page, which shows what reopening changes before you confirm">↺ Reopen Account…</a>`;
+  if (acc.is_hidden) {
+    items += '<div class="account-ctx-separator"></div>';
+    items += `<div class="account-ctx-item" onclick="_unhideAccount('${acc.account_id}')" title="It stays under Closed until it is reopened">👁 Unhide Account</div>`;
+  }
+  return items;
 }
 
 function _handleAccountCtxEscape(event) {
@@ -1219,9 +1307,11 @@ async function _updateAccountField(accountId, fields, successMessage) {
 // ─── Hidden accounts toggle ─────────────────────────────────
 
 function _toggleHiddenAccountsView() {
-  // Locked open while a hidden account is selected; the header says why.
-  const hiddenAccounts = accounts.filter(acc => acc.is_hidden);
-  if (_isHiddenGroupLocked(selectedAccountMode, selectedAccountId, hiddenAccounts)) return;
+  // Locked open while an account inside the group is selected, hidden or
+  // closed; the header says why.
+  const sidebarGroups = groupSidebarAccounts(accounts);
+  const hiddenGroupAccounts = sidebarGroups.hidden.concat(sidebarGroups.closed);
+  if (_isHiddenGroupLocked(selectedAccountMode, selectedAccountId, hiddenGroupAccounts)) return;
   _showHiddenAccounts = !_showHiddenAccounts;
   renderAccountsSidebar();
 }

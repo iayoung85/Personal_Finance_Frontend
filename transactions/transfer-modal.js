@@ -24,13 +24,10 @@ function openTransferAssignmentModal(transactionId, sourceAccountId, amount) {
   }).format(Math.abs(amount));
   const amountBadgeClass = isDebit ? 'debit' : 'credit';
 
-  // Build list of eligible target accounts (exclude source, archived, and hidden)
-  const eligibleAccounts = accounts.filter(account => {
-    if (account.account_id === sourceAccountId) return false;
-    if (account.is_archived || account.status === 'archived') return false;
-    if (account.is_hidden) return false;
-    return true;
-  });
+  // Build list of eligible target accounts (the source is left out, with
+  // every account no picker offers)
+  const eligibleAccounts = accounts.filter(account =>
+    account.account_id !== sourceAccountId && isAccountOffered(account));
 
   if (eligibleAccounts.length === 0) {
     showStatus('No other accounts available for transfer assignment', 'error');

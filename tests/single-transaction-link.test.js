@@ -1,0 +1,122 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const read = relPath => fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
+const plain = value => JSON.parse(JSON.stringify(value));
+
+function load(relPaths, exportNames, globals = {}) {
+  const sandbox = { module: { exports: {} }, console, URLSearchParams, ...globals };
+  vm.runInNewContext(
+    `${relPaths.map(read).join('\n')}\nmodule.exports = { ${exportNames} };`,
+    sandbox,
+    { filename: relPaths[relPaths.length - 1] },
+  );
+  return sandbox.module.exports;
+}
+
+const search = load(
+  ['transactions/search.js'],
+  'parseSearchQuery, searchedTransactionId, isSearchedTransaction',
+  { isTransferCategory: () => false },
+);
+const filters = load(
+  ['transactions/filters.js'],
+  'forecastHorizonRuling',
+  { TXN_TYPE: { BILL_FUTURE: 'BILL_FUTURE', MANUAL_FUTURE: 'MANUAL_FUTURE' } },
+);
+const links = load(
+  ['transactions/categories.js', 'transactions/category-filter.js'],
+  'parseTransactionsDeepLink, opensResolutionCenterLink',
+  { plaidTaxonomy: [] },
+);
+const dialogText = load(['accounts/archive-dialog-text.js'], 'closeBlockingRowItems');
+
+const TODAY = '2026-11-28';
+const FORECAST_END = '2027-02-26';
+const searchedIdFor = query => search.searchedTransactionId(search.parseSearchQuery(query));
+
+// ── Which search names one transaction ──────────────────────
+
+test('a search that is one txn: term names that transaction', () => {
+  assert.equal(searchedIdFor('txn:TXN_Rent_1'), 'txn_rent_1');
+  assert.equal(searchedIdFor('id:abc'), 'abc');
+  assert.equal(searchedIdFor('transaction_id:abc'), 'abc');
+});
+
+test('any other search names no single transaction', () => {
+  assert.equal(searchedIdFor(''), '');
+  assert.equal(searchedIdFor('rent'), '');
+  assert.equal(searchedIdFor('txn:abc rent'), '');
+  assert.equal(searchedIdFor('-txn:abc'), '');
+  assert.equal(searchedIdFor('bill:abc'), '');
+  assert.equal(searchedIdFor('plaid:abc'), '');
+});
+
+test('only the row whose whole id was searched is the searched row', () => {
+  assert.equal(search.isSearchedTransaction({ transaction_id: 'TXN_Rent_1' }, 'txn_rent_1'), true);
+  assert.equal(search.isSearchedTransaction({ transaction_id: 'txn_rent_10' }, 'txn_rent_1'), false);
+  assert.equal(search.isSearchedTransaction({ transaction_id: 'txn_rent_1' }, ''), false);
+  assert.equal(search.isSearchedTransaction({}, 'txn_rent_1'), false);
+  assert.equal(search.isSearchedTransaction(null, 'txn_rent_1'), false);
+});
+
+// ── The forecast horizon ────────────────────────────────────
+
+test('a scheduled row past the forecast is left out of an ordinary view', () => {
+  const ruling = filters.forecastHorizonRuling({ date: '2029-03-05' }, 'MANUAL_FUTURE', TODAY, FORECAST_END, false);
+  assert.deepEqual(plain(ruling), { leftOut: true, listedPastHorizon: false });
+});
+
+test('the row a link names is listed even past the forecast, and its date range does not remove it', () => {
+  const manual = filters.forecastHorizonRuling({ date: '2029-03-05' }, 'MANUAL_FUTURE', TODAY, FORECAST_END, true);
+  assert.deepEqual(plain(manual), { leftOut: false, listedPastHorizon: true });
+  const bill = filters.forecastHorizonRuling({ date: '2029-03-05' }, 'BILL_FUTURE', TODAY, FORECAST_END, true);
+  assert.deepEqual(plain(bill), { leftOut: false, listedPastHorizon: true });
+});
+
+test('a row inside the forecast, or of a type the forecast does not limit, is listed as before', () => {
+  const inside = filters.forecastHorizonRuling({ date: '2026-12-15' }, 'MANUAL_FUTURE', TODAY, FORECAST_END, false);
+  assert.deepEqual(plain(inside), { leftOut: false, listedPastHorizon: false });
+  const insideSearched = filters.forecastHorizonRuling({ date: '2026-12-15' }, 'MANUAL_FUTURE', TODAY, FORECAST_END, true);
+  assert.deepEqual(plain(insideSearched), { leftOut: false, listedPastHorizon: false });
+  const cleared = filters.forecastHorizonRuling({ date: '2029-03-05' }, 'PLAID_CLEARED', TODAY, FORECAST_END, false);
+  assert.deepEqual(plain(cleared), { leftOut: false, listedPastHorizon: false });
+});
+
+// ── The links the close dialog writes ───────────────────────
+
+const blockingRow = (extra = {}) => ({
+  transaction_id: 'txn_rent', date: '2029-03-05', description: 'Rent', amount: '-25.00', status: 'future',
+  account_name: 'AAA Groceries', past_forecast_horizon: true, listed_transaction_id: 'txn_rent', ...extra,
+});
+const queryOf = href => href.slice(href.indexOf('?'));
+
+test('a blocking row links to a search the page reads as that one transaction', () => {
+  const [item] = dialogText.closeBlockingRowItems([blockingRow()], iso => iso);
+  const deepLink = links.parseTransactionsDeepLink(queryOf(item.href));
+  assert.equal(deepLink.hasSearch, true);
+  assert.equal(deepLink.forcesFullLedger, true);
+  assert.equal(searchedIdFor(deepLink.search), 'txn_rent');
+  assert.equal(links.opensResolutionCenterLink(queryOf(item.href)), false);
+});
+
+test('a row matched to a bank row links to the bank row, which is the one the list draws', () => {
+  const [item] = dialogText.closeBlockingRowItems(
+    [blockingRow({ status: 'matched', transaction_id: 'txn_manual', listed_transaction_id: 'txn_bank' })], iso => iso);
+  assert.equal(searchedIdFor(links.parseTransactionsDeepLink(queryOf(item.href)).search), 'txn_bank');
+});
+
+test('an orphaned row links to the Resolution Center, which the page opens', () => {
+  const [item] = dialogText.closeBlockingRowItems([blockingRow({ status: 'orphaned' })], iso => iso);
+  assert.equal(links.opensResolutionCenterLink(queryOf(item.href)), true);
+  assert.equal(links.parseTransactionsDeepLink(queryOf(item.href)).forcesFullLedger, false);
+});
+
+test('an ordinary address does not open the Resolution Center', () => {
+  assert.equal(links.opensResolutionCenterLink(''), false);
+  assert.equal(links.opensResolutionCenterLink('?search=rent'), false);
+  assert.equal(links.opensResolutionCenterLink('?resolution=closed'), false);
+});

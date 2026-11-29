@@ -83,6 +83,42 @@ function _amountModifiedBadge(txn) {
 
 
 /**
+ * The attributes a date or amount cell carries while a closed account
+ * freezes it: the cell is not editable, and says why on hover and on click.
+ *
+ * @param {{reason: string}|null} closedBlock From closedAccountEditBlock.
+ * @returns {string} Attribute markup with a leading space, or ''.
+ */
+function closedLockCellAttrs(closedBlock) {
+  if (!closedBlock) return '';
+  return ` data-closed-lock="true" title="${escapeHtml(closedBlock.reason)}"`;
+}
+
+/**
+ * A row's Delete button in its action cell. While a closed account freezes
+ * the row, the button stays, disabled, with the reason on it.
+ *
+ * @param {{txn: Object, txnId: string}} ctx The row's render context.
+ * @param {string} title The button's tooltip when it can be pressed.
+ * @returns {string} The action cell's markup.
+ */
+function deleteActionCellHtml(ctx, title) {
+  const heldAccounts = typeof accounts === 'undefined' ? [] : accounts;
+  const closedBlock = closedAccountEditBlock(ctx.txn, heldAccounts);
+  if (closedBlock) {
+    const reason = escapeHtml(closedBlock.reason);
+    // A disabled button shows no tooltip in some browsers, so the reason
+    // sits on a wrapper around it.
+    return `<td style="text-align: center;">
+        <span class="closed-lock-wrap" title="${reason}"><button class="delete-transaction-btn" disabled aria-label="Delete: ${reason}">🗑</button></span>
+      </td>`;
+  }
+  return `<td style="text-align: center;">
+        <button class="delete-transaction-btn" onclick="deleteManualTransaction('${escapeHtml(ctx.txnId)}')" title="${title}">🗑</button>
+      </td>`;
+}
+
+/**
  * Unlink button for the category cell's button bar.
  *
  * @param {string} txnId - Either side of the transfer pair.
@@ -321,9 +357,7 @@ function _renderMaterializedBillRow(ctx) {
   );
 
   const actionCell = ctx.txnId
-    ? `<td style="text-align: center;">
-        <button class="delete-transaction-btn" onclick="deleteManualTransaction('${escapeHtml(ctx.txnId)}')" title="Delete this materialized occurrence">🗑</button>
-      </td>`
+    ? deleteActionCellHtml(ctx, 'Delete this materialized occurrence')
     : '<td></td>';
 
   return {
@@ -655,9 +689,7 @@ function _renderOrphanedRow(ctx) {
   );
 
   const actionCell = ctx.txnId
-    ? `<td style="text-align: center;">
-        <button class="delete-transaction-btn" onclick="deleteManualTransaction('${escapeHtml(ctx.txnId)}')" title="Delete orphaned transaction">🗑</button>
-      </td>`
+    ? deleteActionCellHtml(ctx, 'Delete orphaned transaction')
     : '<td></td>';
 
   return {
@@ -692,9 +724,7 @@ function _renderPlaidConvertedRow(ctx) {
   );
 
   const actionCell = ctx.txnId
-    ? `<td style="text-align: center;">
-        <button class="delete-transaction-btn" onclick="deleteManualTransaction('${escapeHtml(ctx.txnId)}')" title="Delete converted transaction">🗑</button>
-      </td>`
+    ? deleteActionCellHtml(ctx, 'Delete converted transaction')
     : '<td></td>';
 
   return {
@@ -720,9 +750,7 @@ function _renderTransferRow(ctx) {
   // Transfer In/Out label with a memo naming the account it was paired with.
   const canDelete = ctx.txnId && ctx.rowType === TXN_TYPE.MANUAL_CLEARED;
   const actionCell = canDelete
-    ? `<td style="text-align: center;">
-        <button class="delete-transaction-btn" onclick="deleteManualTransaction('${escapeHtml(ctx.txnId)}')" title="Delete this transfer row. A manual partner is deleted with it; a bank partner is unlinked and keeps a Transfer category.">🗑</button>
-      </td>`
+    ? deleteActionCellHtml(ctx, 'Delete this transfer row. A manual partner is deleted with it; a bank partner is unlinked and keeps a Transfer category.')
     : '<td></td>';
 
   return {
@@ -749,9 +777,7 @@ function _renderManualClearedRow(ctx) {
   );
 
   const actionCell = ctx.txnId
-    ? `<td style="text-align: center;">
-        <button class="delete-transaction-btn" onclick="deleteManualTransaction('${escapeHtml(ctx.txnId)}')" title="Delete manual transaction">🗑</button>
-      </td>`
+    ? deleteActionCellHtml(ctx, 'Delete manual transaction')
     : '<td></td>';
 
   return {

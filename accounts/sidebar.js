@@ -30,29 +30,39 @@ function _renderBankList() {
     </div>
   `;
 
-  // Separate active vs archived banks
-  const activeBanks = [];
-  const archivedBanks = [];
-
   const sortedBanks = [...banksCache].sort((bankA, bankB) =>
     buildBankDisplayName(bankA).localeCompare(buildBankDisplayName(bankB))
   );
 
-  for (const bank of sortedBanks) {
-    // Apply filter: check bank name and its account names/types
-    if (filterLower && !_bankMatchesFilter(bank, filterLower)) continue;
-
-    if (bank.is_archived) {
-      // Only add to the archived group when the toggle is on
-      if (showArchivedAccounts) archivedBanks.push(bank);
-    } else {
-      activeBanks.push(bank);
-    }
-  }
+  // Apply filter: check bank name and its account names/types
+  const listedBanks = sortedBanks.filter(bank => !filterLower || _bankMatchesFilter(bank, filterLower));
+  const bankGroups = groupBanksForSidebar(listedBanks);
+  const activeBanks = bankGroups.active;
+  const closedBanks = bankGroups.closed;
+  // The archived group shows only while the toggle is on
+  const archivedBanks = showArchivedAccounts ? bankGroups.archived : [];
 
   // Active banks
   for (const bank of activeBanks) {
     html += _renderBankListItem(bank);
+  }
+
+  // Banks whose every account is closed (collapsible group). It opens by
+  // itself while the selected bank is inside it, so the selection is seen.
+  if (closedBanks.length > 0) {
+    const expanded = closedBanksExpanded || closedBanks.some(bank => bank.bank_id === selectedBankId);
+    html += `
+      <div class="sidebar-archived-group sidebar-closed-group">
+        <div class="sidebar-archived-toggle" onclick="toggleClosedBanks()"
+             title="Banks whose every account is closed">
+          ${expanded ? '▾' : '▸'} Closed (${closedBanks.length})
+        </div>
+        <div class="sidebar-archived-items${expanded ? ' expanded' : ''}" id="closed-banks-list">
+    `;
+    for (const bank of closedBanks) {
+      html += _renderBankListItem(bank, false, true);
+    }
+    html += '</div></div>';
   }
 
   // Archived banks (collapsible group)
@@ -74,17 +84,18 @@ function _renderBankList() {
   container.innerHTML = html;
 }
 
-function _renderBankListItem(bank, isArchived = false) {
+function _renderBankListItem(bank, isArchived = false, isClosed = false) {
   const displayName = buildBankDisplayName(bank);
   const isSelected = selectedBankId === bank.bank_id;
   const dotClass = getStatusDotClass(bank.connection_status, bank.item_health);
   const archivedClass = isArchived ? 'archived' : '';
+  const closedClass = isClosed ? 'closed' : '';
 
   return `
-    <div class="sidebar-bank-item ${isSelected ? 'selected' : ''} ${archivedClass}"
+    <div class="sidebar-bank-item ${isSelected ? 'selected' : ''} ${archivedClass} ${closedClass}"
          data-bank-id="${bank.bank_id}"
          onclick="selectBank('${bank.bank_id}')"
-         title="${displayName}">
+         title="${_escapeHtml(displayName)}">
       <span class="status-dot ${dotClass}"></span>
       <span class="bank-name">${_escapeHtml(displayName)}</span>
     </div>
@@ -176,6 +187,9 @@ function _renderAccountListItem(account, isInArchivedGroup = false) {
   const archivedIndicator = account.is_archived && !isInArchivedGroup
     ? '<span class="badge badge-archived" style="font-size:9px; padding:1px 4px;">Archived</span>'
     : '';
+  const closedIndicator = account.is_closed
+    ? '<span class="badge badge-closed" style="font-size:9px; padding:1px 4px;">Closed</span>'
+    : '';
   const hiddenIndicator = account.is_hidden
     ? '<span class="badge badge-hidden" style="font-size:9px; padding:1px 4px;">Hidden</span>'
     : '';
@@ -196,6 +210,7 @@ function _renderAccountListItem(account, isInArchivedGroup = false) {
           <span class="account-balance ${isNegative ? 'negative' : ''}">${balanceStr}</span>
           <span class="account-type-badge">${account.account_subcategory || account.account_category || ''}</span>
           ${archivedIndicator}
+          ${closedIndicator}
           ${hiddenIndicator}
           ${holdingsHiddenIndicator}
         </div>
@@ -330,6 +345,11 @@ function toggleArchivedBanks() {
 
 function toggleArchivedAccounts() {
   archivedAccountsExpanded = !archivedAccountsExpanded;
+  renderSidebar();
+}
+
+function toggleClosedBanks() {
+  closedBanksExpanded = !closedBanksExpanded;
   renderSidebar();
 }
 

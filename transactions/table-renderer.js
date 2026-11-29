@@ -582,12 +582,18 @@ function renderTransactionTable() {
   // list. The line at the far end of the forecast describes them.
   const rowsPastForecastHorizon = [];
 
+  // A link to one transaction searches for its id. That row is listed even
+  // past the forecast horizon, or the link would open an empty list.
+  const searchedTxnId = searchedTransactionId(searchTokens);
+
   // Apply every filter except the unmatched narrowing, so the matched share
   // can be read off the ledger the user would see with the box unticked.
   const ledgerCandidates = transactions.filter(txn => {
     const txnType = getTransactionType(txn);
 
-    if (_isFutureTxnPastForecastHorizon(txn, txnType, todayDateStr, forecastEndDateStr)) {
+    const horizonRuling = forecastHorizonRuling(
+      txn, txnType, todayDateStr, forecastEndDateStr, isSearchedTransaction(txn, searchedTxnId));
+    if (horizonRuling.leftOut) {
       if (passesViewFilters(txn)) rowsPastForecastHorizon.push(txn);
       return false;
     }
@@ -597,7 +603,7 @@ function renderTransactionTable() {
     // count. Account choice, search, and category filters still narrow it.
     if (unreviewedOnlyEnabled) {
       if (!isRowInUnreviewedQueue(txn)) return false;
-    } else if (txn.date < startDate || txn.date > endDate) {
+    } else if (!horizonRuling.listedPastHorizon && (txn.date < startDate || txn.date > endDate)) {
       return false;
     }
 
@@ -997,6 +1003,9 @@ function renderTransactionTable() {
           ? '<span class="split-mismatch-badge" title="Split amounts no longer add up to the transaction total. This can happen when a matched transaction has a different amount than the original.">⚠ Split broken</span>'
           : '';
 
+        // A piece's date is its parent's, which a closed account freezes.
+        const splitClosedBlock = closedAccountEditBlock(txn, accounts);
+
         // ── Two-line description cell matching normal rows ──
         const splitDisplayName = split.description || split.name || txn.merchant_name || txn.description || txn.name || '';
         let splitTopLineText = splitDisplayName || '[merchant empty]';
@@ -1008,9 +1017,9 @@ function renderTransactionTable() {
         rowHtml += `<tr class="${rowClass}" data-txn-id="${escapeHtml(parentTxnId)}" data-parent-txn-id="${escapeHtml(parentTxnId)}" data-split-txn-id="${escapeHtml(split.transaction_id)}" data-split-index="${idx}" data-source="split" data-status="cleared" data-account-id="${escapeHtml(txn.account_id || txn.plaid_account_id || '')}" data-amount="${displayAmount || 0}" data-is-split="true" data-txn-description="${escapeHtml(split.description || split.name || txn.description || txn.name || '')}" data-user-category="${escapeHtml(split.user_category || '')}" data-merchant-name="${escapeHtml(txn.merchant_name || '')}" data-is-hidden="${!!txn.is_hidden}" data-txn-date="${escapeHtml(split.date || txn.date || '')}">
           ${bulkEditActive ? '<td class="bulk-cell bulk-cell-disabled" title="Not bulk-editable"><input type="checkbox" class="bulk-row-checkbox" disabled></td>' : ''}
           ${showLogoColumn ? `<td class="logo-cell">${_renderLogoCell(txn)}</td>` : ''}
-          ${pieceTreatment.dateEditable
+          ${pieceTreatment.dateEditable && !splitClosedBlock
             ? `<td class="date-column inline-editable" data-field="date" title="Editing the date here updates all splits and the parent transaction">${isFirstSplit ? groupReviewDotHtml : ''}${escapeHtml(dateStr)}</td>`
-            : `<td class="date-column">${isFirstSplit ? groupReviewDotHtml : ''}${escapeHtml(dateStr)}</td>`}
+            : `<td class="date-column"${pieceTreatment.dateEditable ? closedLockCellAttrs(splitClosedBlock) : ''}>${isFirstSplit ? groupReviewDotHtml : ''}${escapeHtml(dateStr)}</td>`}
           ${showBankAccountColumn ? `<td>${escapeHtml(split.bank_account || txn.bank_account || '')}</td>` : ''}
           <td class="description-column" data-field="description">
             <div class="desc-two-line">
@@ -1257,8 +1266,13 @@ function renderTransactionTable() {
     // targets: the backend refuses those edits, and a dead editor is
     // clearer than a refusal after typing.
     const editAffordances = getRowEditAffordances(txn, txnRowType);
-    const isDateInlineEditable = editAffordances.date;
-    const isAmountInlineEditable = editAffordances.amount;
+    // A closed account freezes the date and the amount, on its own rows and
+    // on a live row paired with one. The cell stays, marked with the reason.
+    const closedBlock = closedAccountEditBlock(txn, accounts);
+    const isDateInlineEditable = editAffordances.date && !closedBlock;
+    const isAmountInlineEditable = editAffordances.amount && !closedBlock;
+    const dateClosedLockAttrs = editAffordances.date ? closedLockCellAttrs(closedBlock) : '';
+    const amountClosedLockAttrs = editAffordances.amount ? closedLockCellAttrs(closedBlock) : '';
     const isDescEditable = editAffordances.description;
 
     // Prefer user_description_override for plaid rows (if the user set one)
@@ -1304,7 +1318,7 @@ function renderTransactionTable() {
     const unreviewedDot = (txn.reviewed === false && !isFutureBlockRow && !isOpeningBalanceRow)
       ? _unreviewedDotHtml(txn, txnId)
       : '';
-    rowHtml += `<td class="date-column${isDateInlineEditable ? ' inline-editable' : ''}"${isDateInlineEditable ? ' data-field="date"' : ''}>${!showLogoColumn ? hiddenCheckboxHtml : ''}${unreviewedDot}${dateStr}</td>`;
+    rowHtml += `<td class="date-column${isDateInlineEditable ? ' inline-editable' : ''}"${isDateInlineEditable ? ' data-field="date"' : ''}${dateClosedLockAttrs}>${!showLogoColumn ? hiddenCheckboxHtml : ''}${unreviewedDot}${dateStr}</td>`;
     if (showBankAccountColumn) {
       rowHtml += `<td>${txn.bank_account}</td>`;
     }
@@ -1364,7 +1378,7 @@ function renderTransactionTable() {
       && (txnRowType === TXN_TYPE.BILL_FUTURE || txnRowType === TXN_TYPE.BILL_MISSING);
     const amountPrefix = isApproximateAmount ? '~' : '';
     const amountDisplay = isOpeningBalanceRow ? '—' : `${amountPrefix}${amount}`;
-    rowHtml += `<td class="${amountCellClass}${extraAmountClass}${isAmountInlineEditable ? ' inline-editable' : ''}"${isAmountInlineEditable ? ' data-field="amount"' : ''}>${amountDisplay}</td>`;
+    rowHtml += `<td class="${amountCellClass}${extraAmountClass}${isAmountInlineEditable ? ' inline-editable' : ''}"${isAmountInlineEditable ? ' data-field="amount"' : ''}${amountClosedLockAttrs}>${amountDisplay}</td>`;
     if (showLedgerColumn) {
       rowHtml += ledgerBalanceHtml;
     }

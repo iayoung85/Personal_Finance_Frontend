@@ -106,9 +106,41 @@ function _describeUnlinkAmountChange(amountChange) {
 }
 
 /**
+ * What to say of a new bank row that reopened its closed account. The API
+ * marks such a row with `account_reopened` in its review detail, under
+ * whichever reason code the row carries by now.
+ *
+ * @param {Object} txn - The row; `pending` picks the opening words.
+ * @param {{paused_bill_count?: number, account_hidden?: boolean}} marker - detail.account_reopened.
+ * @param {string[]} laterChanges - Phrases for what Plaid changed after the row arrived, each starting with a verb.
+ * @returns {string}
+ */
+function _describeAccountReopened(txn, marker, laterChanges) {
+  const opening = txn.pending ? 'New pending charge from Plaid' : 'New from Plaid';
+  let text = `${opening}. Its account was closed and has been reopened.`;
+  if (laterChanges.length) {
+    text += ` Plaid has since ${laterChanges.join(', ')}.`;
+  }
+  if (marker.account_hidden) {
+    text += ' The account is hidden, so it is listed under Hidden Accounts.';
+  }
+  const pausedBillCount = Number(marker.paused_bill_count) || 0;
+  if (pausedBillCount === 1) {
+    text += ' 1 bill on it is paused and stays paused.';
+  } else if (pausedBillCount > 1) {
+    text += ` ${pausedBillCount} bills on it are paused and stay paused.`;
+  }
+  return text;
+}
+
+/**
  * Plain-language reason a transaction is unreviewed, from the API's
  * review_reason fields. Returns plain text (not HTML-escaped), or '' when
  * the reason is null or a code this client does not know.
+ *
+ * A row that reopened its closed account says so whatever its reason code:
+ * the marker stays on the row while its code moves from new to posted or
+ * modified.
  *
  * @param {Object} txn - Transaction with review_reason, review_reason_at (naive UTC ISO), review_reason_detail, pending.
  * @returns {string}
@@ -116,6 +148,10 @@ function _describeUnlinkAmountChange(amountChange) {
 function describeReviewReason(txn) {
   if (!txn || !txn.review_reason) return '';
   const detail = txn.review_reason_detail || {};
+  const reopenedMarker = detail.account_reopened && typeof detail.account_reopened === 'object'
+    ? detail.account_reopened
+    : null;
+  let changePhrases = [];
   let text;
 
   switch (txn.review_reason) {
@@ -126,10 +162,10 @@ function describeReviewReason(txn) {
       text = 'Posted by the bank, replacing its pending charge';
       break;
     case 'plaid_modified': {
-      const phrases = (Array.isArray(detail.changes) ? detail.changes : [])
+      changePhrases = (Array.isArray(detail.changes) ? detail.changes : [])
         .map(_describeReviewChange)
         .filter(Boolean);
-      text = phrases.length ? `Plaid ${phrases.join(', ')}` : 'Plaid changed this transaction';
+      text = changePhrases.length ? `Plaid ${changePhrases.join(', ')}` : 'Plaid changed this transaction';
       break;
     }
     case 'plaid_redelivered':
@@ -157,7 +193,11 @@ function describeReviewReason(txn) {
       text = "Reset to the bank's data; check the category";
       break;
     default:
-      return '';
+      if (!reopenedMarker) return '';
+  }
+
+  if (reopenedMarker) {
+    text = _describeAccountReopened(txn, reopenedMarker, changePhrases);
   }
 
   if (txn.review_reason_at) {
@@ -269,11 +309,19 @@ function openModal({ title, body, actions }) {
   bodyEl.innerHTML = body;
   actionsEl.innerHTML = '';
 
+  // An action the rules block is still listed: pass `disabled` with the
+  // reason in `title`, and the button shows grayed out with it.
   actions.forEach(action => {
     const btn = document.createElement('button');
     btn.textContent = action.label;
     if (action.className) btn.className = action.className;
-    btn.addEventListener('click', action.onClick);
+    if (action.title) btn.title = action.title;
+    if (action.disabled) {
+      btn.disabled = true;
+      if (action.title) btn.setAttribute('aria-label', `${action.label}: ${action.title}`);
+    } else {
+      btn.addEventListener('click', action.onClick);
+    }
     actionsEl.appendChild(btn);
   });
 

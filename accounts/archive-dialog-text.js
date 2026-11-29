@@ -6,13 +6,17 @@
 // the server's; this file only words them. No DOM access, so node
 // tests can load this file.
 //
-// The wording is keyed by the preview's `action`, so another kind
-// of change (closing an account, say) adds an entry to
-// ARCHIVE_DIALOG_WORDING and reuses the rest.
+// The wording is keyed by the preview's `action`. Archive and
+// unarchive read an archive preview; close and reopen read a close
+// preview, which carries blockers instead of counts, so they build
+// their sections in the second half of this file and share the
+// model's shape with the first.
 // ============================================================
 
 const ARCHIVE_SCOPE_ACCOUNT = 'account';
 const ARCHIVE_SCOPE_BANK = 'bank';
+// Several accounts picked by hand: a preview with `accounts` and no bank.
+const ARCHIVE_SCOPE_SET = 'accounts';
 
 const _ARCHIVE_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -208,6 +212,45 @@ const ARCHIVE_DIALOG_WORDING = {
     newRows: null,
 
     success: 'Unarchived'
+  },
+
+  close: {
+    usesClosePreview: true,
+    title: { account: 'Close Account', bank: 'Close Bank', accounts: 'Close Accounts' },
+    confirmLabel: 'Close',
+    busyLabel: 'Closing…',
+    confirmKind: 'warn',
+
+    meaning(scope) {
+      const frozen = 'no transaction can be added to it or deleted from it, and no amount or date on it can change.';
+      if (scope === ARCHIVE_SCOPE_BANK) {
+        return 'By closing this bank, you are saying that every account under it is yours and finished. '
+          + `Each account's balance history is frozen: until you reopen an account, ${frozen}`;
+      }
+      if (scope === ARCHIVE_SCOPE_SET) {
+        return 'By closing these accounts, you are saying that each one is yours and finished. '
+          + `Each account's balance history is frozen: until you reopen an account, ${frozen}`;
+      }
+      return 'By closing this account, you are saying that it is yours and finished. '
+        + `Its balance history is frozen: until you reopen it, ${frozen}`;
+    },
+
+    success: 'Closed'
+  },
+
+  reopen: {
+    usesClosePreview: true,
+    title: { account: 'Reopen Account', bank: 'Reopen Account', accounts: 'Reopen Account' },
+    confirmLabel: 'Reopen',
+    busyLabel: 'Reopening…',
+    confirmKind: 'primary',
+
+    meaning() {
+      return 'Reopening this account unfreezes it: transactions can be added to it and deleted from it again, '
+        + 'and their amounts and dates can change.';
+    },
+
+    success: 'Reopened'
   }
 };
 
@@ -304,19 +347,27 @@ function _archiveBankGroup(wording, accountPreview, formatDate, catchAllLabel) {
 /**
  * Build everything the archive dialog shows from a preview.
  *
- * @param {object} preview The body of `GET /api/accounts/<id>/archive-preview`
- *   or `GET /api/accounts/banks/<id>/archive-preview`, or that body with a
- *   refusal from the action folded in (see archivePreviewWithRefusal).
- * @param {string} scope ARCHIVE_SCOPE_ACCOUNT or ARCHIVE_SCOPE_BANK.
- * @param {{formatDate?: function(string): string}} [options] formatDate
- *   turns an ISO date into the user's format; a plain 'Mar 4, 2025' otherwise.
+ * @param {object} preview The body of an archive preview or a close preview
+ *   (for an account, a bank, or several accounts), or that body with a
+ *   refusal from the action folded in (see archivePreviewWithRefusal). Its
+ *   `action` picks the wording: archive, unarchive, close or reopen.
+ * @param {string} scope ARCHIVE_SCOPE_ACCOUNT, ARCHIVE_SCOPE_BANK or
+ *   ARCHIVE_SCOPE_SET. A several-accounts preview is the bank preview
+ *   without the bank fields.
+ * @param {{formatDate?: function(string): string, investmentAccountIds?: Iterable<string>}} [options]
+ *   formatDate turns an ISO date into the user's format; a plain
+ *   'Mar 4, 2025' otherwise. investmentAccountIds names the investment
+ *   accounts among those being closed or reopened, which a close preview
+ *   does not say; the holdings lines are worded for them.
  * @returns {{
  *   action: string, scope: string, title: string, subtitle: string,
  *   confirmLabel: string, busyLabel: string, confirmKind: string,
- *   refusal: {sentence: string, bills: Array<object>}|null,
+ *   refusal: {sentence: string, accounts: Array<{name: string, sentence: string}>,
+ *     bills: Array<object>, rows: Array<object>, holdings: string[], retryable: boolean}|null,
  *   meaning: string,
- *   sections: Array<{key: string, heading: string, lines: string[]}>,
+ *   sections: Array<{key: string, heading: string, lines: string[], items?: Array<object>}>,
  *   transfers: object|null,
+ *   trailingSections: Array<{key: string, heading: string, lines: string[], items?: Array<object>}>,
  *   groups: Array<{name: string, lines: string[]}>,
  *   successVerb: string, subjectName: string
  * }}
@@ -324,6 +375,9 @@ function _archiveBankGroup(wording, accountPreview, formatDate, catchAllLabel) {
 function buildArchiveDialogModel(preview, scope, options = {}) {
   const formatDate = typeof options.formatDate === 'function' ? options.formatDate : _archiveIsoDateText;
   const wording = archiveDialogWording(preview.action);
+  if (wording.usesClosePreview) {
+    return _buildCloseDialogModel(preview, scope, wording, formatDate, options);
+  }
   const isBank = scope === ARCHIVE_SCOPE_BANK;
   const catchAllLabel = preview.catch_all_label || '';
 
@@ -340,7 +394,11 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
     const bills = Array.isArray(refusalBody.blocking_bills) ? refusalBody.blocking_bills : preview.blocking_bills;
     refusal = {
       sentence: refusalBody.error || `This cannot be ${wording.success.toLowerCase()} right now.`,
-      bills: archiveBlockingBillItems(bills, formatDate)
+      accounts: [],
+      bills: archiveBlockingBillItems(bills, formatDate),
+      rows: [],
+      holdings: [],
+      retryable: false
     };
   }
 
@@ -396,6 +454,9 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
  * @returns {{enabled: boolean, reason: string}}
  */
 function archiveConfirmState(model, tickedAccountIds) {
+  if (model.refusal && model.refusal.retryable) {
+    return { enabled: true, reason: '' };
+  }
   if (model.refusal) {
     return { enabled: false, reason: `${model.confirmLabel} is not available. The reason is at the top.` };
   }
@@ -417,13 +478,18 @@ function archiveConfirmState(model, tickedAccountIds) {
  * The preview the dialog redraws from when the action itself is refused.
  *
  * The refusal is the action's own 400 body, so it replaces the preview's
- * refusal and, when it names bills, the bills the dialog lists.
+ * refusal and, when it names bills, the bills the dialog lists. A close
+ * refusal carries the blocked accounts' own sections, which replace the
+ * preview's.
  *
  * @param {object} preview The preview the dialog was drawn from.
  * @param {{error: string, reason?: string, blocking_bills?: Array<object>}} refusalBody
  * @returns {object}
  */
 function archivePreviewWithRefusal(preview, refusalBody) {
+  if (archiveDialogWording(preview.action).usesClosePreview) {
+    return _closePreviewWithRefusal(preview, refusalBody);
+  }
   const next = { ...preview, allowed: false, refusal: { ...refusalBody } };
   if (Array.isArray(refusalBody.blocking_bills)) next.blocking_bills = refusalBody.blocking_bills;
   return next;
@@ -439,6 +505,9 @@ function archivePreviewWithRefusal(preview, refusalBody) {
  */
 function archiveSuccessMessage(model, result) {
   const body = result || {};
+  if (archiveDialogWording(model.action).usesClosePreview) {
+    return _closeSuccessMessage(model, body);
+  }
   let message = `${model.successVerb} ${model.subjectName}.`;
   const unlinked = archiveUnlinkedTotal(body.unlinked_transfers);
   if (unlinked > 0) {
@@ -449,4 +518,422 @@ function archiveSuccessMessage(model, result) {
     message += ` ${body.bank_unarchived.bank_name} is back too.`;
   }
   return message;
+}
+
+// ── Closing and reopening ────────────────────────────────────
+// A close preview says whether each account is finished: its balance, the
+// bills and rows that block it, and the holdings Plaid last reported. The
+// same model shape comes out, so the dialog draws it with the same code.
+
+const _CLOSE_ROW_STATUS_TEXT = {
+  future: 'Scheduled',
+  missing: 'Missing',
+  matched: 'Waiting on its match',
+  orphaned: 'Orphaned',
+  pending: 'Pending at the bank'
+};
+
+// The fields of one account's section in a close preview or refusal.
+const _CLOSE_SECTION_FIELDS = [
+  'allowed', 'blockers', 'sentence', 'balance', 'blocking_rows', 'blocking_bills',
+  'plaid_holdings', 'holdings_checked_on_close', 'is_closed', 'is_hidden',
+  'plaid_connected', 'connection_status'
+];
+
+/**
+ * The calendar date of a timestamp from the API, in the browser's zone.
+ * @param {string|null} isoTimestamp Naive UTC, or with an offset.
+ * @returns {string} 'YYYY-MM-DD', or '' when it cannot be read.
+ */
+function _archiveLocalIsoDate(isoTimestamp) {
+  if (!isoTimestamp) return '';
+  const raw = String(isoTimestamp);
+  const hasZone = /[zZ]|[+-]\d{2}:?\d{2}$/.test(raw);
+  const parsed = new Date(hasZone || !raw.includes('T') ? raw : `${raw}Z`);
+  if (Number.isNaN(parsed.getTime())) return raw.slice(0, 10);
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  return `${parsed.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * The rows that block a close, ready to list with a link to each.
+ *
+ * A row links to the transactions list searched for it. A row matched to
+ * a bank row links to that bank row, which is the one the list draws, and
+ * an orphaned row links to the Resolution Center, the only place it shows.
+ *
+ * @param {Array<{transaction_id: string, date: string|null, description: string, amount: string,
+ *   status: string, account_name: string, past_forecast_horizon: boolean,
+ *   listed_transaction_id: string}>} rows A preview's `blocking_rows`.
+ * @param {function(string): string} formatDate
+ * @returns {Array<{transactionId: string, name: string, meta: string, href: string, linkTitle: string}>}
+ */
+function closeBlockingRowItems(rows, formatDate) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map(row => {
+    const isOrphaned = row.status === 'orphaned';
+    const listedId = row.listed_transaction_id || row.transaction_id;
+    const metaParts = [
+      row.date ? formatDate(row.date) : 'No date',
+      _archiveMoneyText(row.amount),
+      _CLOSE_ROW_STATUS_TEXT[row.status] || row.status || '',
+      row.account_name || ''
+    ];
+    if (row.past_forecast_horizon) metaParts.push('Dated past your forecast range');
+    return {
+      transactionId: row.transaction_id,
+      name: row.description || 'Unnamed transaction',
+      meta: metaParts.filter(Boolean).join(' · '),
+      href: isOrphaned
+        ? 'transactions.html?resolution=open'
+        : `transactions.html?search=${encodeURIComponent(`txn:${listedId}`)}`,
+      linkTitle: isOrphaned ? 'Open the Resolution Center, where orphaned transactions are listed' : 'Open this transaction'
+    };
+  });
+}
+
+/**
+ * What Plaid last reported an account holds, as one sentence.
+ * @param {{positions: number, value: string, read_at: string|null}} holdings A section's `plaid_holdings`.
+ * @param {string} where e.g. 'in this account'.
+ * @param {function(string): string} formatDate
+ * @returns {string}
+ */
+function _closeHoldingsSentence(holdings, where, formatDate) {
+  const readOn = _archiveLocalIsoDate(holdings.read_at);
+  const asOf = readOn ? `, as of ${formatDate(readOn)}` : '';
+  const positions = Number(holdings.positions) || 0;
+  if (positions === 0) return `Plaid last reported no holdings ${where}${asOf}.`;
+  return `Plaid last reported ${archiveCountText(positions, 'position')} worth `
+    + `${_archiveMoneyText(holdings.value)} ${where}${asOf}.`;
+}
+
+function _closeSectionIsBlocked(section) {
+  if (section.allowed === false) return true;
+  return Array.isArray(section.blockers) && section.blockers.length > 0;
+}
+
+/** One account's lines inside a bank's or a set's close dialog. */
+function _closeAccountGroup(section, formatDate) {
+  const lines = [`Balance ${_archiveMoneyText(section.balance)}`];
+  if (_closeSectionIsBlocked(section)) {
+    lines.push(section.sentence || 'It is not finished, so it cannot be closed yet.');
+  } else {
+    lines.push('Ready to close');
+  }
+  if (section.plaid_holdings) {
+    lines.push(_closeHoldingsSentence(section.plaid_holdings, 'in it', formatDate));
+  }
+  if (section.is_hidden) lines.push('Hidden as well; closing does not change that');
+  return { name: section.account_name || 'An account', lines };
+}
+
+/** The sections of a close that is described before it is made. */
+function _closeSections(preview, scope, accountSections, investmentIds, formatDate) {
+  const isAccount = scope === ARCHIVE_SCOPE_ACCOUNT;
+  const sections = [];
+
+  sections.push({
+    key: 'kept',
+    heading: 'What stays',
+    lines: [
+      `${isAccount ? 'Its' : 'Their'} transactions stay in the transactions list, the reports, the Budget and net worth.`,
+      'You can still change a category, a memo, a name or the reviewed mark, hide or split a transaction, '
+        + 'and link or unlink a transfer.'
+    ]
+  });
+
+  const whereLines = isAccount
+    ? [
+      'On the Transactions page it moves to Closed, inside Hidden Accounts. A click there still lists its transactions.',
+      'It is no longer offered when you pick an account for a transaction, a transfer or a bill.'
+    ]
+    : [
+      'On the Transactions page they move to Closed, inside Hidden Accounts. A click there still lists an '
+        + "account's transactions.",
+      'They are no longer offered when you pick an account for a transaction, a transfer or a bill.'
+    ];
+  if (isAccount && preview.is_hidden) whereLines.push('It is hidden as well, and closing does not change that.');
+  sections.push({ key: 'where', heading: 'Where it shows', lines: whereLines });
+
+  sections.push({
+    key: 'connection',
+    heading: 'The bank connection',
+    lines: _closeConnectionLines(preview, scope, accountSections)
+  });
+
+  const holdingsLines = [];
+  if (isAccount) {
+    if (preview.plaid_holdings) {
+      holdingsLines.push(_closeHoldingsSentence(preview.plaid_holdings, 'in this account', formatDate));
+    }
+    if (preview.holdings_checked_on_close) {
+      holdingsLines.push(`${preview.plaid_holdings ? 'They are checked again' : 'Its holdings are checked'} with Plaid `
+        + 'when you press Close. If Plaid cannot be reached, the account is not closed.');
+    }
+    if (preview.plaid_holdings || preview.holdings_checked_on_close || investmentIds.has(preview.account_id)) {
+      holdingsLines.push('Closing forgets the holdings recorded for this account, and no holdings file is '
+        + 'accepted for it while it is closed.');
+    }
+  } else {
+    const checked = accountSections.some(section => section.holdings_checked_on_close);
+    const holdsAny = accountSections.some(section =>
+      section.plaid_holdings || section.holdings_checked_on_close || investmentIds.has(section.account_id));
+    if (checked) {
+      holdingsLines.push('For each connected investment account, holdings are checked again with Plaid when you '
+        + 'press Close. If Plaid cannot be reached, nothing is closed.');
+    }
+    if (holdsAny) {
+      holdingsLines.push('Closing forgets the holdings recorded for each investment account, and no holdings file '
+        + 'is accepted for a closed account.');
+    }
+  }
+  if (holdingsLines.length) sections.push({ key: 'holdings', heading: 'Holdings', lines: holdingsLines });
+
+  return sections;
+}
+
+/** What a close does to the Plaid connection, and what a new bank row then does. */
+function _closeConnectionLines(preview, scope, accountSections) {
+  const reopens = 'A new transaction from the bank reopens its account by itself and arrives unreviewed. '
+    + 'A change to a transaction already there does not.';
+  if (scope === ARCHIVE_SCOPE_BANK) {
+    if (preview.disconnects_plaid) {
+      return [
+        'Closing this bank also disconnects it from Plaid, once every account has passed its checks. '
+          + 'Its sync and its monthly Plaid fee stop.',
+        'The disconnect cannot be undone. Its accounts become manual accounts, and the bank can be connected again later.'
+      ];
+    }
+    if (preview.plaid_connected) {
+      return ['This bank is partway through a reconnection, so it cannot be disconnected yet. '
+        + 'Its accounts can still be closed one at a time.'];
+    }
+    return ['This bank has no Plaid connection, so its accounts stay closed until you reopen them.'];
+  }
+  if (scope === ARCHIVE_SCOPE_SET) {
+    if (!accountSections.some(section => section.plaid_connected)) {
+      return ['None of these accounts is connected to a bank, so each stays closed until you reopen it.'];
+    }
+    return [
+      'A connected bank stays connected to Plaid and keeps syncing. To disconnect a bank as well, use Close Bank on that bank.',
+      reopens
+    ];
+  }
+  if (!preview.plaid_connected) {
+    return ['This account has no bank connection, so it stays closed until you reopen it.'];
+  }
+  return [
+    'Its bank stays connected to Plaid and keeps syncing. To disconnect the bank as well, use Close Bank on the bank.',
+    'A new transaction from the bank reopens this account by itself and arrives unreviewed. '
+      + 'A change to a transaction already there does not.'
+  ];
+}
+
+/** The sections of a reopen: where the account goes, and the bills that stay off. */
+function _reopenSections(preview, investmentIds, formatDate) {
+  const sections = [];
+  sections.push({
+    key: 'where',
+    heading: 'Where it shows',
+    lines: [preview.is_hidden
+      ? 'It is hidden, so on the Transactions page it moves from Closed to the rest of Hidden Accounts, and it is '
+        + 'still not offered when you pick an account. Unhide it to bring it back among your other accounts.'
+      : 'It goes back among your accounts on the Transactions page and is offered again when you pick an account.']
+  });
+
+  const pausedBills = archiveBlockingBillItems(preview.paused_bills, formatDate);
+  if (pausedBills.length) {
+    const single = pausedBills.length === 1;
+    sections.push({
+      key: 'bills',
+      heading: 'Bills',
+      lines: [`${archiveCountText(pausedBills.length, 'bill')} on this account ${single ? 'is' : 'are'} paused and `
+        + `${single ? 'stays' : 'stay'} paused. Resume ${single ? 'it' : 'each one'} on the Bills page when you want `
+        + `${single ? 'it' : 'them'} back.`],
+      items: pausedBills.map(bill => ({
+        name: bill.name,
+        href: bill.href,
+        meta: `${bill.when} · ${bill.direction}`,
+        linkTitle: 'Open this bill'
+      }))
+    });
+  } else {
+    sections.push({ key: 'bills', heading: 'Bills', lines: ['No paused bill uses this account.'] });
+  }
+
+  if (preview.plaid_connected) {
+    sections.push({
+      key: 'connection',
+      heading: 'The bank connection',
+      lines: ['Its bank is connected, so new transactions sync into it as before.']
+    });
+  }
+  if (investmentIds.has(preview.account_id)) {
+    sections.push({
+      key: 'holdings',
+      heading: 'Holdings',
+      lines: ['It starts with no holdings. The next holdings sync or holdings file fills them in.']
+    });
+  }
+  return sections;
+}
+
+/**
+ * Build the dialog's model from a close preview. See buildArchiveDialogModel
+ * for the arguments and the shape returned.
+ */
+function _buildCloseDialogModel(preview, scope, wording, formatDate, options) {
+  const isAccount = scope === ARCHIVE_SCOPE_ACCOUNT;
+  const isBank = scope === ARCHIVE_SCOPE_BANK;
+  const isReopen = preview.action === 'reopen';
+  const investmentIds = new Set(options.investmentAccountIds || []);
+  const accountSections = isAccount ? [preview] : (Array.isArray(preview.accounts) ? preview.accounts : []);
+
+  let subjectName;
+  if (isBank) subjectName = preview.bank_name || 'This bank';
+  else if (isAccount) subjectName = preview.account_name || 'This account';
+  else subjectName = archiveCountText(accountSections.length, 'account');
+  const subtitle = isAccount && preview.bank_name && preview.bank_name !== subjectName
+    ? `${subjectName} · ${preview.bank_name}`
+    : subjectName;
+
+  let refusal = null;
+  if (!isReopen && (preview.refusal || preview.allowed === false)) {
+    const refusalBody = preview.refusal || {};
+    const blockedSections = accountSections.filter(_closeSectionIsBlocked);
+    const holdings = blockedSections
+      .filter(section => section.plaid_holdings && (section.blockers || []).includes('plaid_holdings'))
+      .map(section => _closeHoldingsSentence(
+        section.plaid_holdings,
+        isAccount ? 'in this account' : `in ${section.account_name || 'an account'}`,
+        formatDate
+      ));
+    refusal = {
+      sentence: refusalBody.error
+        || (isAccount && preview.sentence)
+        || `This cannot be ${wording.success.toLowerCase()} right now.`,
+      // One account's own reason is the sentence itself; a bank or a set
+      // names the accounts in its sentence and gives each one's reason here.
+      accounts: isAccount ? [] : blockedSections.map(section => ({
+        name: section.account_name || 'An account',
+        sentence: section.sentence || 'It is not finished.'
+      })),
+      bills: archiveBlockingBillItems(preview.blocking_bills, formatDate),
+      rows: closeBlockingRowItems(preview.blocking_rows, formatDate),
+      holdings,
+      retryable: refusalBody.reason === 'holdings_check_failed'
+    };
+  }
+
+  const sections = isReopen
+    ? _reopenSections(preview, investmentIds, formatDate)
+    : _closeSections(preview, scope, accountSections, investmentIds, formatDate);
+
+  const trailingSections = [];
+  const alreadyClosed = Array.isArray(preview.already_closed) ? preview.already_closed : [];
+  if (!isReopen && alreadyClosed.length) {
+    const names = alreadyClosed.map(entry => entry.account_name || 'An account').join(', ');
+    const single = alreadyClosed.length === 1;
+    trailingSections.push({
+      key: 'already-closed',
+      heading: 'Already closed',
+      lines: [`${names} ${single ? 'is' : 'are'} closed already and ${single ? 'is left as it is' : 'are left as they are'}.`]
+    });
+  }
+
+  const groups = !isAccount && !isReopen
+    ? accountSections.map(section => _closeAccountGroup(section, formatDate))
+    : [];
+
+  return {
+    action: preview.action,
+    scope,
+    title: wording.title[scope] || wording.title[ARCHIVE_SCOPE_ACCOUNT],
+    subtitle,
+    subjectName,
+    confirmLabel: wording.confirmLabel,
+    busyLabel: wording.busyLabel,
+    confirmKind: wording.confirmKind,
+    refusal,
+    meaning: wording.meaning(scope, preview),
+    sections,
+    transfers: null,
+    trailingSections,
+    groups,
+    successVerb: wording.success
+  };
+}
+
+/** Every entry of `listKey` across the sections, the first time each id appears. */
+function _closeListedOnce(sections, listKey, idKey) {
+  const seenIds = new Set();
+  const entries = [];
+  sections.forEach(section => {
+    (section[listKey] || []).forEach(entry => {
+      if (seenIds.has(entry[idKey])) return;
+      seenIds.add(entry[idKey]);
+      entries.push(entry);
+    });
+  });
+  return entries;
+}
+
+/**
+ * A close preview with the action's refusal folded in.
+ *
+ * One account's refusal is that account's section, flat in the body. A
+ * bank's or a set's lists the blocked accounts' sections in `accounts`;
+ * an account it leaves out passed the action's checks, so its section is
+ * cleared of blockers. A refusal with no sections (the holdings could not
+ * be checked, the bank is still reconnecting) changes only the sentence.
+ */
+function _closePreviewWithRefusal(preview, refusalBody) {
+  const next = { ...preview, allowed: false, refusal: { ...refusalBody } };
+  const refused = Array.isArray(refusalBody.accounts) ? refusalBody.accounts : null;
+
+  if (Array.isArray(preview.accounts)) {
+    if (!refused) return next;
+    const refusedById = new Map(refused.map(section => [section.account_id, section]));
+    const knownIds = new Set(preview.accounts.map(section => section.account_id));
+    next.accounts = preview.accounts.map(section => refusedById.get(section.account_id) || {
+      ...section, allowed: true, blockers: [], sentence: null, blocking_rows: [], blocking_bills: []
+    });
+    refused.forEach(section => {
+      if (!knownIds.has(section.account_id)) next.accounts.push(section);
+    });
+    next.blocking_rows = _closeListedOnce(next.accounts, 'blocking_rows', 'transaction_id');
+    next.blocking_bills = _closeListedOnce(next.accounts, 'blocking_bills', 'bill_id');
+    return next;
+  }
+
+  if (Array.isArray(refusalBody.blockers)) {
+    _CLOSE_SECTION_FIELDS.forEach(field => {
+      if (field in refusalBody) next[field] = refusalBody[field];
+    });
+    next.allowed = false;
+  }
+  return next;
+}
+
+/** The line shown once a close or a reopen succeeds. */
+function _closeSuccessMessage(model, result) {
+  if (model.action === 'reopen') {
+    const pausedCount = Array.isArray(result.paused_bills) ? result.paused_bills.length : 0;
+    if (pausedCount === 0) return `Reopened ${model.subjectName}.`;
+    return `Reopened ${model.subjectName}. ${archiveCountText(pausedCount, 'bill')} on it `
+      + `${pausedCount === 1 ? 'stays' : 'stay'} paused.`;
+  }
+  if (model.scope === ARCHIVE_SCOPE_BANK) {
+    const closedCount = Number(result.accounts_closed) || 0;
+    let message = `Closed ${model.subjectName}: ${archiveCountText(closedCount, 'account')} closed.`;
+    if (result.disconnected) message += ' It was disconnected from Plaid.';
+    return message;
+  }
+  if (model.scope === ARCHIVE_SCOPE_SET) {
+    const closedCount = Array.isArray(result.accounts_closed) ? result.accounts_closed.length : 0;
+    return `Closed ${archiveCountText(closedCount, 'account')}.`;
+  }
+  return `Closed ${model.subjectName}.`;
 }

@@ -8,13 +8,15 @@ const box = { module: { exports: {} } };
 vm.runInNewContext(
   `${fs.readFileSync(path.join(__dirname, '..', 'accounts/archive-dialog-text.js'), 'utf8')}\n`
     + 'module.exports = { buildArchiveDialogModel, archiveConfirmState, archivePreviewWithRefusal, '
-    + 'archiveSuccessMessage, archiveBlockingBillItems, ARCHIVE_SCOPE_ACCOUNT, ARCHIVE_SCOPE_BANK };',
+    + 'archiveSuccessMessage, archiveBlockingBillItems, closeBlockingRowItems, '
+    + 'ARCHIVE_SCOPE_ACCOUNT, ARCHIVE_SCOPE_BANK, ARCHIVE_SCOPE_SET };',
   box,
   { filename: 'archive-dialog-text.js' },
 );
 const {
   buildArchiveDialogModel, archiveConfirmState, archivePreviewWithRefusal,
-  archiveSuccessMessage, archiveBlockingBillItems, ARCHIVE_SCOPE_ACCOUNT, ARCHIVE_SCOPE_BANK,
+  archiveSuccessMessage, archiveBlockingBillItems, closeBlockingRowItems,
+  ARCHIVE_SCOPE_ACCOUNT, ARCHIVE_SCOPE_BANK, ARCHIVE_SCOPE_SET,
 } = box.module.exports;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -339,7 +341,7 @@ test('unarchiving a bank counts its accounts and groups what each brings back', 
 });
 
 test('an action with no wording is refused rather than drawn wrong', () => {
-  assert.throws(() => buildArchiveDialogModel(accountPreview({ action: 'close' }), ARCHIVE_SCOPE_ACCOUNT), /no wording for "close"/);
+  assert.throws(() => buildArchiveDialogModel(accountPreview({ action: 'delete' }), ARCHIVE_SCOPE_ACCOUNT), /no wording for "delete"/);
 });
 
 test('the success line names the unlinked total and the bank that came back', () => {
@@ -368,3 +370,372 @@ test('the success line names the unlinked total and the bank that came back', ()
 test('bill items survive a missing list', () => {
   assert.deepEqual(plain(archiveBlockingBillItems(undefined, iso => iso)), []);
 });
+
+// ── Closing and reopening ────────────────────────────────────
+
+function closeSection(extra = {}) {
+  return {
+    account_id: 'acc_w',
+    account_name: 'Wealthfront Cash',
+    bank_name: 'Wealthfront',
+    is_closed: false,
+    is_hidden: false,
+    plaid_connected: false,
+    connection_status: 'manual',
+    allowed: true,
+    blockers: [],
+    balance: '0.00',
+    blocking_rows: [],
+    blocking_bills: [],
+    plaid_holdings: null,
+    holdings_checked_on_close: false,
+    sentence: null,
+    ...extra,
+  };
+}
+
+function closePreview(extra = {}) {
+  return { action: 'close', ...closeSection(), refusal: null, paused_bills: [], ...extra };
+}
+
+const scheduledRow = {
+  transaction_id: 'txn_rent', date: '2029-03-05', description: 'Rent', amount: '-25.00', status: 'future',
+  source: 'manual', account_id: 'acc_g', account_name: 'AAA Groceries', past_forecast_horizon: true,
+  listed_transaction_id: 'txn_rent',
+};
+const matchedRow = {
+  transaction_id: 'txn_manual', date: '2026-11-20', description: 'Coffee', amount: '-4.50', status: 'matched',
+  source: 'manual', account_id: 'acc_g', account_name: 'AAA Groceries', past_forecast_horizon: false,
+  listed_transaction_id: 'txn_bank',
+};
+const orphanedRow = {
+  transaction_id: 'txn_lost', date: '2026-11-01', description: 'Lost', amount: '5.00', status: 'orphaned',
+  source: 'manual', account_id: 'acc_g', account_name: 'AAA Groceries', past_forecast_horizon: false,
+  listed_transaction_id: 'txn_lost',
+};
+const gymBill = {
+  bill_id: 'bill_gym', name: 'Gym', next_date: '2026-12-01', direction: 'paying',
+  account_id: 'acc_g', account_name: 'AAA Groceries',
+};
+
+function blockedSection(extra = {}) {
+  return closeSection({
+    account_id: 'acc_g',
+    account_name: 'AAA Groceries',
+    bank_name: 'Manual Bank',
+    allowed: false,
+    blockers: ['balance', 'bills', 'rows'],
+    balance: '12.34',
+    blocking_rows: [scheduledRow, matchedRow, orphanedRow],
+    blocking_bills: [gymBill],
+    sentence: 'AAA Groceries has a balance of $12.34, 1 active bill and 3 transactions still waiting on you.',
+    ...extra,
+  });
+}
+
+test('closing an account says what freezing means, where it shows and that a manual account stays closed', () => {
+  const model = buildArchiveDialogModel(closePreview(), ARCHIVE_SCOPE_ACCOUNT);
+  assert.equal(model.title, 'Close Account');
+  assert.equal(model.subtitle, 'Wealthfront Cash · Wealthfront');
+  assert.equal(model.confirmLabel, 'Close');
+  assert.equal(model.busyLabel, 'Closing…');
+  assert.equal(model.meaning, 'By closing this account, you are saying that it is yours and finished. '
+    + 'Its balance history is frozen: until you reopen it, no transaction can be added to it or deleted from it, '
+    + 'and no amount or date on it can change.');
+  assert.equal(model.refusal, null);
+  assert.equal(model.transfers, null);
+  assert.deepEqual(plain(model.sections.map(section => section.key)), ['kept', 'where', 'connection']);
+  assert.deepEqual(plain(sectionLines(model, 'where')), [
+    'On the Transactions page it moves to Closed, inside Hidden Accounts. A click there still lists its transactions.',
+    'It is no longer offered when you pick an account for a transaction, a transfer or a bill.',
+  ]);
+  assert.deepEqual(plain(sectionLines(model, 'connection')), [
+    'This account has no bank connection, so it stays closed until you reopen it.',
+  ]);
+  assert.deepEqual(plain(archiveConfirmState(model, new Set())), { enabled: true, reason: '' });
+});
+
+test('closing a connected account says Plaid stays connected and a new bank transaction reopens it', () => {
+  const model = buildArchiveDialogModel(
+    closePreview({ plaid_connected: true, connection_status: 'linked', is_hidden: true }), ARCHIVE_SCOPE_ACCOUNT);
+  assert.deepEqual(plain(sectionLines(model, 'connection')), [
+    'Its bank stays connected to Plaid and keeps syncing. To disconnect the bank as well, use Close Bank on the bank.',
+    'A new transaction from the bank reopens this account by itself and arrives unreviewed. '
+      + 'A change to a transaction already there does not.',
+  ]);
+  assert.equal(sectionLines(model, 'where')[2], 'It is hidden as well, and closing does not change that.');
+});
+
+test('a connected investment account shows the holdings Plaid last reported, their date, and the check on Close', () => {
+  const preview = closePreview({
+    plaid_connected: true,
+    connection_status: 'linked',
+    plaid_holdings: { positions: 0, value: '0.00', read_at: '2026-11-20T12:00:00' },
+    holdings_checked_on_close: true,
+  });
+  const model = buildArchiveDialogModel(preview, ARCHIVE_SCOPE_ACCOUNT, { investmentAccountIds: ['acc_w'] });
+  assert.deepEqual(plain(sectionLines(model, 'holdings')), [
+    'Plaid last reported no holdings in this account, as of Nov 20, 2026.',
+    'They are checked again with Plaid when you press Close. If Plaid cannot be reached, the account is not closed.',
+    'Closing forgets the holdings recorded for this account, and no holdings file is accepted for it while it is closed.',
+  ]);
+});
+
+test('a manual investment account is told its recorded holdings are forgotten; other accounts get no holdings section', () => {
+  const investment = buildArchiveDialogModel(closePreview(), ARCHIVE_SCOPE_ACCOUNT, { investmentAccountIds: ['acc_w'] });
+  assert.deepEqual(plain(sectionLines(investment, 'holdings')), [
+    'Closing forgets the holdings recorded for this account, and no holdings file is accepted for it while it is closed.',
+  ]);
+  assert.equal(sectionLines(buildArchiveDialogModel(closePreview(), ARCHIVE_SCOPE_ACCOUNT), 'holdings'), null);
+});
+
+test('a blocked close puts the reason on top with each bill and row, their dates and links, and disables Close', () => {
+  const refusalBody = { error: 'AAA Groceries cannot be closed yet.', reason: 'close_blocked', ...blockedSection() };
+  const preview = { action: 'close', ...blockedSection(), refusal: refusalBody, paused_bills: [] };
+  const model = buildArchiveDialogModel(preview, ARCHIVE_SCOPE_ACCOUNT);
+
+  assert.equal(model.refusal.sentence, 'AAA Groceries cannot be closed yet.');
+  assert.deepEqual(plain(model.refusal.accounts), []);
+  assert.deepEqual(plain(model.refusal.bills), [{
+    billId: 'bill_gym', name: 'Gym', when: 'Next on Dec 1, 2026', direction: 'Pays from AAA Groceries',
+    href: 'bills.html?edit=bill_gym',
+  }]);
+  assert.deepEqual(plain(model.refusal.rows), [
+    {
+      transactionId: 'txn_rent', name: 'Rent',
+      meta: 'Mar 5, 2029 · -$25.00 · Scheduled · AAA Groceries · Dated past your forecast range',
+      href: 'transactions.html?search=txn%3Atxn_rent', linkTitle: 'Open this transaction',
+    },
+    {
+      transactionId: 'txn_manual', name: 'Coffee',
+      meta: 'Nov 20, 2026 · -$4.50 · Waiting on its match · AAA Groceries',
+      href: 'transactions.html?search=txn%3Atxn_bank', linkTitle: 'Open this transaction',
+    },
+    {
+      transactionId: 'txn_lost', name: 'Lost',
+      meta: 'Nov 1, 2026 · $5.00 · Orphaned · AAA Groceries',
+      href: 'transactions.html?resolution=open',
+      linkTitle: 'Open the Resolution Center, where orphaned transactions are listed',
+    },
+  ]);
+  assert.deepEqual(plain(archiveConfirmState(model, new Set())), {
+    enabled: false, reason: 'Close is not available. The reason is at the top.',
+  });
+});
+
+test('a preview that is blocked with no refusal body still shows the account sentence', () => {
+  const model = buildArchiveDialogModel({ action: 'close', ...blockedSection(), refusal: null, paused_bills: [] }, ARCHIVE_SCOPE_ACCOUNT);
+  assert.equal(model.refusal.sentence,
+    'AAA Groceries has a balance of $12.34, 1 active bill and 3 transactions still waiting on you.');
+});
+
+test('holdings Plaid still reports are a reason on top, with the positions, value and date', () => {
+  const section = closeSection({
+    allowed: false,
+    blockers: ['plaid_holdings'],
+    plaid_connected: true,
+    connection_status: 'linked',
+    plaid_holdings: { positions: 3, value: '1204.33', read_at: '2026-11-27T12:00:00' },
+    holdings_checked_on_close: true,
+    sentence: 'Plaid still reports holdings in Wealthfront Cash: 3 positions worth $1,204.33.',
+  });
+  const model = buildArchiveDialogModel(
+    { action: 'close', ...section, refusal: { error: section.sentence, reason: 'close_blocked' }, paused_bills: [] },
+    ARCHIVE_SCOPE_ACCOUNT);
+  assert.deepEqual(plain(model.refusal.holdings), [
+    'Plaid last reported 3 positions worth $1,204.33 in this account, as of Nov 27, 2026.',
+  ]);
+  assert.equal(archiveConfirmState(model, new Set()).enabled, false);
+});
+
+test('a refusal from the close itself redraws the dialog from the account section it carries', () => {
+  const drawn = closePreview({ account_id: 'acc_g', account_name: 'AAA Groceries' });
+  const refusalBody = { error: 'AAA Groceries cannot be closed yet.', reason: 'close_blocked', ...blockedSection() };
+  const next = archivePreviewWithRefusal(drawn, refusalBody);
+  assert.equal(next.allowed, false);
+  assert.deepEqual(plain(next.blockers), ['balance', 'bills', 'rows']);
+  assert.equal(next.balance, '12.34');
+  const model = buildArchiveDialogModel(next, ARCHIVE_SCOPE_ACCOUNT);
+  assert.equal(model.refusal.sentence, 'AAA Groceries cannot be closed yet.');
+  assert.equal(model.refusal.rows.length, 3);
+  assert.equal(model.refusal.bills.length, 1);
+});
+
+test('when Plaid could not be asked, the sentence shows and Close can be pressed again', () => {
+  const refusalBody = {
+    error: "Could not check Wealthfront Cash's holdings with Plaid. Try again, or disconnect the bank and close Wealthfront Cash as a manual account.",
+    reason: 'holdings_check_failed',
+    account_names: ['Wealthfront Cash'],
+    account_name: 'Wealthfront Cash',
+  };
+  const model = buildArchiveDialogModel(archivePreviewWithRefusal(closePreview(), refusalBody), ARCHIVE_SCOPE_ACCOUNT);
+  assert.equal(model.refusal.sentence, refusalBody.error);
+  assert.equal(model.refusal.retryable, true);
+  assert.deepEqual(plain(archiveConfirmState(model, new Set())), { enabled: true, reason: '' });
+});
+
+function bankClosePreview(extra = {}) {
+  const ready = closeSection({ account_id: 'acc_chk', account_name: 'Chase Checking', bank_name: 'Chase', plaid_connected: true, connection_status: 'linked' });
+  const blocked = blockedSection({ bank_name: 'Chase', plaid_connected: true, connection_status: 'linked' });
+  return {
+    action: 'close',
+    bank_id: 'bank_c',
+    bank_name: 'Chase',
+    plaid_connected: true,
+    connection_status: 'linked',
+    disconnects_plaid: true,
+    allowed: false,
+    refusal: { error: 'Chase cannot be closed yet: AAA Groceries is not finished.', reason: 'close_blocked', bank_name: 'Chase', accounts: [blocked] },
+    balance: '12.34',
+    blocking_rows: [scheduledRow, matchedRow, orphanedRow],
+    blocking_bills: [gymBill],
+    accounts: [ready, blocked],
+    already_closed: [{ account_id: 'acc_old', account_name: 'Old Card' }],
+    ...extra,
+  };
+}
+
+test('closing a bank says it disconnects Plaid, groups each account, and names the ones already closed', () => {
+  const model = buildArchiveDialogModel(
+    bankClosePreview({ allowed: true, refusal: null, blocking_rows: [], blocking_bills: [], accounts: [bankClosePreview().accounts[0]] }),
+    ARCHIVE_SCOPE_BANK);
+  assert.equal(model.title, 'Close Bank');
+  assert.equal(model.subtitle, 'Chase');
+  assert.equal(model.refusal, null);
+  assert.deepEqual(plain(sectionLines(model, 'connection')), [
+    'Closing this bank also disconnects it from Plaid, once every account has passed its checks. '
+      + 'Its sync and its monthly Plaid fee stop.',
+    'The disconnect cannot be undone. Its accounts become manual accounts, and the bank can be connected again later.',
+  ]);
+  assert.deepEqual(plain(sectionLines(model, 'already-closed')), ['Old Card is closed already and is left as it is.']);
+  assert.deepEqual(plain(model.groups), [{ name: 'Chase Checking', lines: ['Balance $0.00', 'Ready to close'] }]);
+});
+
+test('a blocked bank names each account that is not finished with its own reason', () => {
+  const model = buildArchiveDialogModel(bankClosePreview(), ARCHIVE_SCOPE_BANK);
+  assert.equal(model.refusal.sentence, 'Chase cannot be closed yet: AAA Groceries is not finished.');
+  assert.deepEqual(plain(model.refusal.accounts), [{
+    name: 'AAA Groceries',
+    sentence: 'AAA Groceries has a balance of $12.34, 1 active bill and 3 transactions still waiting on you.',
+  }]);
+  assert.equal(model.refusal.rows.length, 3);
+  assert.equal(model.refusal.bills.length, 1);
+  assert.deepEqual(plain(model.groups.map(group => group.lines[1])), [
+    'Ready to close',
+    'AAA Groceries has a balance of $12.34, 1 active bill and 3 transactions still waiting on you.',
+  ]);
+  assert.equal(archiveConfirmState(model, new Set()).enabled, false);
+});
+
+test('a bank refusal from the action marks the accounts it leaves out as passed', () => {
+  const drawn = bankClosePreview({ allowed: true, refusal: null, blocking_rows: [], blocking_bills: [] });
+  drawn.accounts = drawn.accounts.map(section => ({ ...section, allowed: true, blockers: [], sentence: null, blocking_rows: [], blocking_bills: [] }));
+  const holdBlocked = closeSection({
+    account_id: 'acc_chk', account_name: 'Chase Checking', allowed: false, blockers: ['pending_holds'],
+    sentence: 'Chase Checking has a pending bank transaction.',
+    blocking_rows: [{ ...scheduledRow, transaction_id: 'txn_hold', listed_transaction_id: 'txn_hold', status: 'pending', description: 'Hold', past_forecast_horizon: false, date: '2026-11-27' }],
+  });
+  const next = archivePreviewWithRefusal(drawn, {
+    error: 'Chase cannot be closed yet: Chase Checking is not finished.', reason: 'close_blocked', bank_name: 'Chase', accounts: [holdBlocked],
+  });
+  assert.deepEqual(plain(next.accounts.map(section => [section.account_id, section.allowed])), [['acc_chk', false], ['acc_g', true]]);
+  assert.deepEqual(plain(next.blocking_rows.map(row => row.transaction_id)), ['txn_hold']);
+  const model = buildArchiveDialogModel(next, ARCHIVE_SCOPE_BANK);
+  assert.match(model.refusal.rows[0].meta, /Pending at the bank/);
+});
+
+test('a bank still reconnecting cannot be closed, and the sentence says so without changing the accounts', () => {
+  const drawn = bankClosePreview({ allowed: true, refusal: null, disconnects_plaid: false });
+  const next = archivePreviewWithRefusal(drawn, {
+    error: 'Chase is partway through a reconnection.', reason: 'bank_connection_not_ready', bank_name: 'Chase',
+  });
+  assert.equal(next.accounts.length, 2);
+  const model = buildArchiveDialogModel(next, ARCHIVE_SCOPE_BANK);
+  assert.equal(model.refusal.sentence, 'Chase is partway through a reconnection.');
+  assert.deepEqual(plain(sectionLines(model, 'connection')), [
+    'This bank is partway through a reconnection, so it cannot be disconnected yet. Its accounts can still be closed one at a time.',
+  ]);
+});
+
+test('several accounts picked by hand: the bank preview shape without the bank fields', () => {
+  const setPreview = {
+    action: 'close',
+    allowed: true,
+    refusal: null,
+    balance: '0.00',
+    blocking_rows: [],
+    blocking_bills: [],
+    accounts: [
+      closeSection({ account_id: 'acc_a', account_name: 'Old Card', plaid_connected: true, connection_status: 'linked', is_hidden: true }),
+      closeSection({ account_id: 'acc_b', account_name: 'Old Savings' }),
+    ],
+    already_closed: [],
+  };
+  const model = buildArchiveDialogModel(setPreview, ARCHIVE_SCOPE_SET);
+  assert.equal(model.title, 'Close Accounts');
+  assert.equal(model.subtitle, '2 accounts');
+  assert.match(model.meaning, /^By closing these accounts, you are saying that each one is yours and finished\./);
+  assert.deepEqual(plain(sectionLines(model, 'connection')), [
+    'A connected bank stays connected to Plaid and keeps syncing. To disconnect a bank as well, use Close Bank on that bank.',
+    'A new transaction from the bank reopens its account by itself and arrives unreviewed. A change to a transaction already there does not.',
+  ]);
+  assert.deepEqual(plain(model.groups), [
+    { name: 'Old Card', lines: ['Balance $0.00', 'Ready to close', 'Hidden as well; closing does not change that'] },
+    { name: 'Old Savings', lines: ['Balance $0.00', 'Ready to close'] },
+  ]);
+  assert.equal(
+    archiveSuccessMessage(model, { action: 'close', accounts_closed: [{ account_id: 'acc_a' }, { account_id: 'acc_b' }], already_closed: [] }),
+    'Closed 2 accounts.');
+});
+
+test('reopening lists the bills that are paused and stay paused, and says where the account goes', () => {
+  const preview = closePreview({
+    action: 'reopen',
+    is_closed: true,
+    paused_bills: [gymBill, { ...gymBill, bill_id: 'bill_rent', name: 'Rent', next_date: null, direction: 'receiving' }],
+  });
+  const model = buildArchiveDialogModel(preview, ARCHIVE_SCOPE_ACCOUNT);
+  assert.equal(model.title, 'Reopen Account');
+  assert.equal(model.confirmLabel, 'Reopen');
+  assert.equal(model.confirmKind, 'primary');
+  assert.equal(model.refusal, null);
+  assert.deepEqual(plain(sectionLines(model, 'where')), [
+    'It goes back among your accounts on the Transactions page and is offered again when you pick an account.',
+  ]);
+  const bills = model.sections.find(section => section.key === 'bills');
+  assert.deepEqual(plain(bills.lines), [
+    '2 bills on this account are paused and stay paused. Resume each one on the Bills page when you want them back.',
+  ]);
+  assert.deepEqual(plain(bills.items), [
+    { name: 'Gym', href: 'bills.html?edit=bill_gym', meta: 'Next on Dec 1, 2026 · Pays from AAA Groceries', linkTitle: 'Open this bill' },
+    { name: 'Rent', href: 'bills.html?edit=bill_rent', meta: 'No dates left · Transfers into AAA Groceries', linkTitle: 'Open this bill' },
+  ]);
+  assert.deepEqual(plain(archiveConfirmState(model, new Set())), { enabled: true, reason: '' });
+});
+
+test('reopening a hidden account says it moves to the rest of Hidden Accounts; one with no paused bill says so', () => {
+  const model = buildArchiveDialogModel(closePreview({ action: 'reopen', is_closed: true, is_hidden: true }), ARCHIVE_SCOPE_ACCOUNT);
+  assert.match(sectionLines(model, 'where')[0], /^It is hidden, so on the Transactions page it moves from Closed to the rest of Hidden Accounts/);
+  assert.deepEqual(plain(sectionLines(model, 'bills')), ['No paused bill uses this account.']);
+});
+
+test('the success lines for a close, a bank close and a reopen', () => {
+  const closeModel = buildArchiveDialogModel(closePreview(), ARCHIVE_SCOPE_ACCOUNT);
+  assert.equal(archiveSuccessMessage(closeModel, { account_id: 'acc_w', is_closed: true }), 'Closed Wealthfront Cash.');
+
+  const bankModel = buildArchiveDialogModel(bankClosePreview({ allowed: true, refusal: null }), ARCHIVE_SCOPE_BANK);
+  assert.equal(
+    archiveSuccessMessage(bankModel, { bank_id: 'bank_c', action: 'close', accounts_closed: 2, disconnected: true }),
+    'Closed Chase: 2 accounts closed. It was disconnected from Plaid.');
+
+  const reopenModel = buildArchiveDialogModel(closePreview({ action: 'reopen', is_closed: true }), ARCHIVE_SCOPE_ACCOUNT);
+  assert.equal(archiveSuccessMessage(reopenModel, { is_closed: false, paused_bills: [] }), 'Reopened Wealthfront Cash.');
+  assert.equal(
+    archiveSuccessMessage(reopenModel, { is_closed: false, paused_bills: [gymBill] }),
+    'Reopened Wealthfront Cash. 1 bill on it stays paused.');
+});
+
+test('blocking row items survive a missing list', () => {
+  assert.deepEqual(plain(closeBlockingRowItems(undefined, iso => iso)), []);
+});
+

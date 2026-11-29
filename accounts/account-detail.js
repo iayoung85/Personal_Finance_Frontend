@@ -42,6 +42,7 @@ function _buildAccountDetailHtml(account) {
     renderConnectionBadge(account.connection_status),
     renderHealthBadge(account.connection_status, itemHealth),
     renderArchivedBadge(account.is_archived),
+    renderClosedBadge(account.is_closed),
     renderCategoryBadge(account.account_category),
     account.is_hidden ? '<span class="badge badge-hidden">Hidden</span>' : '',
     account.holdings_hidden ? '<span class="badge badge-holdings-hidden">Holdings Hidden</span>' : ''
@@ -200,9 +201,13 @@ function _buildAccountActions(account) {
   );
 
   // ── Change Category ──
+  // A closed account cannot switch to or from an investment account, since
+  // that rebuilds its rows. The other types stay available.
   actions += _actionItem(
     'Change Account Type',
-    'Reassign account category and subcategory. Does not affect transaction data.',
+    account.is_closed
+      ? 'Reassign account category and subcategory. Switching to or from an investment account is not available while the account is closed. Reopen first.'
+      : 'Reassign account category and subcategory. Does not affect transaction data.',
     `<button class="btn-action" onclick="promptChangeCategory('${account.account_id}', '${account.account_category}', '${account.account_subcategory || ''}')">Change</button>`,
     'info-change-type',
     'Changes the account classification (e.g., depository, credit, investment). All existing transaction data is preserved.'
@@ -269,6 +274,27 @@ function _buildAccountActions(account) {
     );
   }
 
+  // ── Close / Reopen ──
+  // Both open the dialog in its closing mode, which lists what blocks a
+  // close, or the bills that stay paused after a reopen, before it is sent.
+  if (account.is_closed) {
+    actions += _actionItem(
+      'Reopen Account',
+      'Unfreeze this account: transactions can be added, deleted and changed again.',
+      `<button class="btn-action" onclick="openCloseDialog(ARCHIVE_SCOPE_ACCOUNT, '${account.account_id}')">Reopen</button>`,
+      'info-reopen',
+      'Shows what changes first: where the account goes on the Transactions page, and the bills on it that are paused and stay paused. Reopening does not change whether the account is hidden.'
+    );
+  } else {
+    actions += _actionItem(
+      'Close Account',
+      'For an account of yours that is finished. Its balance history is frozen and it moves under Closed. Its transactions stay in every list, report and total.',
+      `<button class="btn-warn btn-sm" onclick="openCloseDialog(ARCHIVE_SCOPE_ACCOUNT, '${account.account_id}')">Close</button>`,
+      'info-close',
+      'Shows what will change first. An account can be closed once its balance is zero, no active bill uses it, and no transaction on it is still waiting on you; anything in the way is listed with a link. For a connected investment account, its holdings are checked with Plaid first. A new transaction from the bank reopens a closed account by itself.'
+    );
+  }
+
   // ── Archive / Unarchive ──
   // Both open the archive dialog, which says what will change before it is sent.
   if (account.is_archived) {
@@ -290,14 +316,23 @@ function _buildAccountActions(account) {
   }
 
   // ── Reset Account ──
+  // The API refuses to reset a closed account, so the button is shown
+  // disabled with the way out rather than left off.
+  let resetDescription = 'Delete all transaction data and set a new opening balance.';
+  if (account.is_closed) {
+    resetDescription = 'Not available while the account is closed. Reopen first.';
+  } else if (account.origin === 'plaid' && account.connection_status === 'linked') {
+    resetDescription = 'Delete all historical Plaid transaction data and re-derive opening balance from next sync.';
+  }
+  const resetButton = account.is_closed
+    ? `<span class="action-disabled-wrap" title="${CLOSED_ACCOUNT_ACTION_REASON}"><button class="btn-warn btn-sm" disabled>Reset</button></span>`
+    : `<button class="btn-warn btn-sm" onclick="openResetAccountModal('${account.account_id}', '${account.origin}', '${account.connection_status}')">Reset</button>`;
   actions += _actionItem(
     'Reset Account',
-    account.origin === 'plaid' && account.connection_status === 'linked'
-      ? 'Delete all historical Plaid transaction data and re-derive opening balance from next sync.'
-      : 'Delete all transaction data and set a new opening balance.',
-    `<button class="btn-warn btn-sm" onclick="openResetAccountModal('${account.account_id}', '${account.origin}', '${account.connection_status}')">Reset</button>`,
+    resetDescription,
+    resetButton,
     'info-reset',
-    'For Plaid accounts: deletes transaction history, resets sync cursor, and re-derives opening balance on next sync. For manual accounts: deletes all transactions and prompts for a new opening balance. Requires confirmation.'
+    'For Plaid accounts: deletes transaction history, resets sync cursor, and re-derives opening balance on next sync. For manual accounts: deletes all transactions and prompts for a new opening balance. Requires confirmation. A closed account has to be reopened first.'
   );
 
   // ── Delete Account ──
@@ -484,7 +519,14 @@ function promptChangeCategory(accountId, currentCategory, currentSubcategory) {
   // Build a small inline form in a modal-like approach using the confirm modal
   // For simplicity, use a prompt-based approach with the category reference
   const categoryKeys = Object.keys(categoriesReference);
-  const categoryList = categoryKeys.map((key, index) => `${index + 1}. ${key}`).join('\n');
+  const changedAccount = accountsCache.find(acct => acct.account_id === accountId);
+  const isClosed = Boolean(changedAccount && changedAccount.is_closed);
+  // A switch to or from an investment account is listed with why it is off,
+  // rather than left out.
+  const categoryList = categoryKeys.map((key, index) => {
+    const blocked = isClosed && isInvestmentSwitch(currentCategory, key);
+    return `${index + 1}. ${key}${blocked ? ' (not available: this account is closed, reopen first)' : ''}`;
+  }).join('\n');
 
   const choiceStr = prompt(
     `Current category: ${currentCategory}\n\nSelect new category (enter number):\n${categoryList}`,
@@ -499,6 +541,10 @@ function promptChangeCategory(accountId, currentCategory, currentSubcategory) {
   }
 
   const newCategory = categoryKeys[choiceIndex];
+  if (isClosed && isInvestmentSwitch(currentCategory, newCategory)) {
+    showToast(`${CLOSED_ACCOUNT_ACTION_REASON} A closed account cannot switch to or from an investment account.`, 'error');
+    return;
+  }
   const subcategories = categoriesReference[newCategory]?.subtypes || [];
 
   let newSubcategory = null;
@@ -517,8 +563,8 @@ function promptChangeCategory(accountId, currentCategory, currentSubcategory) {
   }
 
   // Detect investment transitions — these require dedicated endpoints
-  const isTransitionToInvestment = currentCategory !== 'investment' && newCategory === 'investment';
-  const isTransitionFromInvestment = currentCategory === 'investment' && newCategory !== 'investment';
+  const isTransitionToInvestment = isInvestmentSwitch(currentCategory, newCategory) && newCategory === 'investment';
+  const isTransitionFromInvestment = isInvestmentSwitch(currentCategory, newCategory) && currentCategory === 'investment';
 
   if (isTransitionToInvestment) {
     _promptTransitionToInvestment(accountId, newSubcategory);

@@ -894,10 +894,10 @@ function openRelocateAccountPicker(orphanTxnId) {
     return;
   }
 
-  // Eligible: manual or converted, not archived, not the current account
+  // Eligible: manual or converted, offered in pickers, not the current account
   const eligibleAccounts = accounts.filter(acc =>
     acc.connection_status !== 'linked'
-    && !acc.is_archived
+    && isAccountOffered(acc)
     && acc.account_id !== orphanTxn.account_id
   );
 

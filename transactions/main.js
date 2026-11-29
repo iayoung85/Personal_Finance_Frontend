@@ -126,6 +126,14 @@ $(document).ready(async function() {
   // Show the Resolution Center banner if there are orphaned manual rows
   await checkAndRenderReconciliationBanner();
 
+  // A link to an orphaned transaction opens the Resolution Center, the only
+  // place that lists one. The parameter is dropped so a reload does not
+  // open it again.
+  if (opensResolutionCenterLink(window.location.search)) {
+    window.history.replaceState(null, '', 'transactions.html');
+    openReconciliationCenter();
+  }
+
   // If returning from categories.html after creating a category for a
   // pending manual transaction, auto-submit it now that the page is ready.
   await _submitPendingManualTransaction();

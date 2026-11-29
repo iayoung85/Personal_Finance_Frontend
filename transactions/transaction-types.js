@@ -277,6 +277,110 @@ function getRowEditAffordances(txn, txnType) {
   };
 }
 
+// ── Closed accounts ─────────────────────────────────────────
+// A closed account's balance history is frozen: the API refuses to change a
+// row's amount or date, or to delete a row, on a closed account, and on a
+// live row whose transfer partner sits on one. Labels stay editable. The
+// row's controls are grayed from the account's `is_closed` and the row's
+// own account ids; nothing here is asked of the server.
+
+const CLOSED_ACCOUNT_EDIT_REASON = 'This account is closed. Reopen it to change amounts, dates or rows.';
+
+/**
+ * The reason shown on a live row whose transfer partner is on a closed account.
+ * @param {string} accountName The partner account's display name.
+ * @returns {string}
+ */
+function closedPartnerEditReason(accountName) {
+  return `Its other side is on a closed account. Reopen ${accountName || 'that account'} first.`;
+}
+
+/**
+ * Whether a closed account keeps a row's amount, date and Delete from
+ * being changed, and the sentence to show on them.
+ *
+ * @param {{account_id?: string, plaid_account_id?: string, transfer_partner_account_id?: string|null,
+ *   transfer_partner_account_name?: string|null}|null} txn The row as the API returned it.
+ * @param {Array<{account_id: string, is_closed?: boolean, custom_name?: string, account_name?: string}>} accountList
+ *   The page's accounts.
+ * @returns {{code: string, reason: string}|null} null when nothing is closed.
+ *   code is 'account_closed' for a row on a closed account, and
+ *   'transfer_partner_account_closed' for a live row paired with one.
+ */
+function closedAccountEditBlock(txn, accountList) {
+  if (!txn || !Array.isArray(accountList)) return null;
+  const ownAccountId = txn.account_id || txn.plaid_account_id;
+  const partnerAccountId = txn.transfer_partner_account_id || null;
+
+  // This runs for every row of every redraw, so it walks the accounts once
+  // and builds nothing.
+  let closedPartnerAccount = null;
+  for (const account of accountList) {
+    if (!account || !account.is_closed) continue;
+    if (account.account_id === ownAccountId) {
+      return { code: 'account_closed', reason: CLOSED_ACCOUNT_EDIT_REASON };
+    }
+    if (partnerAccountId && account.account_id === partnerAccountId) {
+      closedPartnerAccount = account;
+    }
+  }
+  if (!closedPartnerAccount) return null;
+
+  const partnerName = txn.transfer_partner_account_name
+    || closedPartnerAccount.custom_name
+    || closedPartnerAccount.account_name;
+  return { code: 'transfer_partner_account_closed', reason: closedPartnerEditReason(partnerName) };
+}
+
+// Menu actions the API refuses on a closed account's row: each one adds or
+// deletes a row there, or changes an amount or a date.
+const CLOSED_ACCOUNT_LOCKED_ACTIONS = new Set([
+  'delete',
+  'delete-missing',
+  'delete-trending',
+  'reset-plaid-amount',
+  'reset-to-plaid',
+  'mark-paid-missing',
+  'match-to-adjacent',
+  'force-match',
+  'move-to-account',
+  'edit-investment-balance',
+  'add-trending',
+]);
+
+// The ones it also refuses on a live row paired with a closed account,
+// since the change would reach the partner.
+const CLOSED_PARTNER_LOCKED_ACTIONS = new Set([
+  'delete',
+  'delete-missing',
+  'reset-plaid-amount',
+  'mark-paid-missing',
+  'match-to-adjacent',
+  'force-match',
+]);
+
+/**
+ * Disable the menu items the API refuses because of a closed account, with
+ * the reason as each one's tooltip. Every other item is left as it is.
+ *
+ * @param {Array<{action: string, disabled?: boolean, disabledReason?: string}>} items
+ * @param {{code: string, reason: string}|null} closedBlock From closedAccountEditBlock.
+ * @returns {Array<Object>} The same array.
+ */
+function lockClosedAccountMenuItems(items, closedBlock) {
+  if (!closedBlock) return items;
+  const lockedActions = closedBlock.code === 'account_closed'
+    ? CLOSED_ACCOUNT_LOCKED_ACTIONS
+    : CLOSED_PARTNER_LOCKED_ACTIONS;
+  items.forEach(item => {
+    if (lockedActions.has(item.action) && !item.disabled) {
+      item.disabled = true;
+      item.disabledReason = closedBlock.reason;
+    }
+  });
+  return items;
+}
+
 const MATCHABLE_TYPES = new Set([
   TXN_TYPE.BILL_MATCHED,
   TXN_TYPE.BILL_MISSING,
