@@ -1214,6 +1214,18 @@ function showHiddenRowsForThisPage() {
 }
 
 /**
+ * Turn the show-pending toggle on without a click, for a link whose number
+ * counts pending rows. It is saved only if the user then presses Save, the
+ * same as ticking it by hand. Call it after the saved settings have loaded,
+ * since they set the toggle too; the caller draws the table.
+ */
+function showPendingRowsForThisPage() {
+  const toggle = document.getElementById('show-pending-toggle');
+  if (!toggle || toggle.checked) return;
+  toggle.checked = true;
+}
+
+/**
  * Fill and apply the Category filter box from a ?category= address
  * parameter, the same way as typing the text and pressing Enter. Called after
  * the category lists are loaded, since a hidden label is only known from them.

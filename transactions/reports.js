@@ -618,7 +618,9 @@ function _renderCategoryAmountCell(amount, category, periodDates) {
   if (dateToken) tokens.push(dateToken);
   tokens.push(`cat:"${category}"`);
   const searchQuery = tokens.join(' ');
-  const href = `transactions.html?search=${encodeURIComponent(searchQuery)}`;
+  // The amount counts pending rows, so the list has to show them even when
+  // the user's Show pending setting is off, or its rows would not add up.
+  const href = `transactions.html?search=${encodeURIComponent(searchQuery)}&pending=show`;
 
   // Named target reuses the same tab/window for all drilldowns so the user
   // isn't buried in extra tabs after exploring several report cells.

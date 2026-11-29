@@ -15,7 +15,7 @@ function loadReports(appConfig) {
   const source = files.map(file => fs.readFileSync(file, 'utf8')).join('\n');
   const sandbox = { module: { exports: {} }, console, getAppConfig: () => appConfig };
   vm.runInNewContext(
-    `${source}\nmodule.exports = { _generateBalanceCSV, _generateCategoryCSV };`,
+    `${source}\nmodule.exports = { _generateBalanceCSV, _generateCategoryCSV, _renderCategoryAmountCell };`,
     sandbox,
     { filename: files[files.length - 1] },
   );
@@ -251,4 +251,22 @@ test('grid cells name the mask, month headers and category names the workbook lo
   assert.equal(pipe[2].role, 'detailed');
   const totalRow = category.find(row => row[2] && row[2].text === 'Total Spending');
   assert.equal(totalRow[2].role, undefined);
+});
+
+// ── The drill-down link on a category amount ────────────────
+
+test('a category amount links to its rows and asks for pending rows to be shown', () => {
+  const reports = loadReports({});
+  const cell = reports._renderCategoryAmountCell(395, 'Food: Dining Out', { start: '2026-11-01', end: '2026-11-30' });
+  const href = cell.match(/href="([^"]+)"/)[1];
+  const params = new URL(href, 'http://localhost/').searchParams;
+  assert.equal(params.get('search'), 'date:2026-11 cat:"Food: Dining Out"');
+  // The amount counts pending rows, so the list must not leave them out.
+  assert.equal(params.get('pending'), 'show');
+});
+
+test('a zero category amount is plain text, with no link', () => {
+  const reports = loadReports({});
+  const cell = reports._renderCategoryAmountCell(0, 'Food: Dining Out', { start: '2026-11-01', end: '2026-11-30' });
+  assert.equal(cell.includes('<a '), false);
 });

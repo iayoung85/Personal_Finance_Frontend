@@ -34,8 +34,11 @@ $(document).ready(async function() {
   // the last-12-months default, but only in this tab: the saved filter and
   // account are shared with the user's other tabs.
   const savedAccountId = localStorage.getItem('pf_selected_account');
+  const deepLink = parseTransactionsDeepLink(window.location.search);
+  // The saved settings are loaded by now, so this is not overwritten by them.
+  if (deepLink.showsPendingRows) showPendingRowsForThisPage();
   const startupPlan = transactionsStartupPlan(
-    parseTransactionsDeepLink(window.location.search),
+    deepLink,
     localStorage.getItem('pf_date_filter_active'),
     savedAccountId,
     Boolean(savedAccountId) && accounts.some(a => a.account_id === savedAccountId),

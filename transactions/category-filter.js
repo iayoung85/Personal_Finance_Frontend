@@ -20,8 +20,12 @@
  * the number. A search link comes from a report, which leaves hidden
  * transactions out, so it does not.
  *
+ * `pending=show` is sent by a link whose number counts pending transactions,
+ * as a report amount does. The page turns Show pending on for it, so the rows
+ * listed add up to the number clicked.
+ *
  * @param {string} queryString The address's query string, with or without "?".
- * @returns {{hasSearch: boolean, search: string, category: string, forcesFullLedger: boolean, showsHiddenRows: boolean}}
+ * @returns {{hasSearch: boolean, search: string, category: string, forcesFullLedger: boolean, showsHiddenRows: boolean, showsPendingRows: boolean}}
  */
 function parseTransactionsDeepLink(queryString) {
   const params = new URLSearchParams(queryString || '');
@@ -33,6 +37,7 @@ function parseTransactionsDeepLink(queryString) {
     category,
     forcesFullLedger: hasSearch || category !== '',
     showsHiddenRows: category !== '',
+    showsPendingRows: params.get('pending') === 'show',
   };
 }
 
