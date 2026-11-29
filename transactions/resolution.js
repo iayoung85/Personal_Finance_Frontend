@@ -231,28 +231,7 @@ function _renderReconciliationModal(orphanedTransactions) {
     `;
 
     orphanedTransactions.forEach(txn => {
-      const sourceLabel = 'Orphaned';
-      const sourceBadgeClass = 'orphaned';
-
-      bodyHtml += `
-        <div class="recon-missing-row" data-txn-id="${escapeHtml(txn.transaction_id || '')}">
-          <input type="checkbox" class="recon-missing-checkbox"
-                 value="${escapeHtml(txn.transaction_id || '')}">
-          <span class="source-badge ${sourceBadgeClass}">${sourceLabel}</span>
-          <span class="recon-missing-date">${escapeHtml(txn.date || '—')}</span>
-          <span class="recon-missing-desc">${escapeHtml(txn.description || txn.name || '—')}</span>
-          <span class="recon-missing-amount">${_formatCurrency(txn.amount)}</span>
-          <span class="recon-missing-category">${escapeHtml(txn.user_category || '—')}</span>
-          <span class="recon-missing-actions">
-            <button class="btn-recon btn-recon-delete-single"
-                onclick="_singleOrphanedAction('${escapeHtml(txn.transaction_id)}', 'delete')"
-                    title="Delete this transaction permanently">🗑</button>
-            <button class="btn-recon btn-recon-match-single"
-                    onclick="_startForceMatchFromModal('${escapeHtml(txn.transaction_id)}')"
-                    title="Force match to a plaid transaction">🔗</button>
-          </span>
-        </div>
-      `;
+      bodyHtml += resolutionOrphanRowHtml(txn, accounts);
     });
 
     bodyHtml += '</div></div>';
@@ -285,10 +264,53 @@ function _renderReconciliationModal(orphanedTransactions) {
   }
 }
 
+/**
+ * One orphan's row in the Resolution Center. The API refuses to delete or
+ * rewrite a row on a closed account, so on such an orphan Delete and Force
+ * match are shown disabled with the reason, and its box cannot be ticked
+ * for the bulk actions.
+ *
+ * @param {{transaction_id: string, account_id?: string, date?: string, description?: string,
+ *   name?: string, amount: number, user_category?: string}} txn An orphan from the API.
+ * @param {Array<{account_id: string, is_closed?: boolean}>} accountList The page's accounts.
+ * @returns {string} row markup
+ */
+function resolutionOrphanRowHtml(txn, accountList) {
+  const txnId = escapeHtml(txn.transaction_id || '');
+  const closedBlock = closedAccountEditBlock(txn, accountList);
+  const lockedAttr = closedBlock ? ` disabled aria-disabled="true" title="${escapeHtml(closedBlock.reason)}"` : '';
+  const deleteButton = closedBlock
+    ? `<button class="btn-recon btn-recon-delete-single"${lockedAttr}>🗑</button>`
+    : `<button class="btn-recon btn-recon-delete-single"
+                onclick="_singleOrphanedAction('${txnId}', 'delete')"
+                title="Delete this transaction permanently">🗑</button>`;
+  const matchButton = closedBlock
+    ? `<button class="btn-recon btn-recon-match-single"${lockedAttr}>🔗</button>`
+    : `<button class="btn-recon btn-recon-match-single"
+                onclick="_startForceMatchFromModal('${txnId}')"
+                title="Force match to a plaid transaction">🔗</button>`;
+  return `
+        <div class="recon-missing-row" data-txn-id="${txnId}">
+          <input type="checkbox" class="recon-missing-checkbox"
+                 value="${txnId}"${lockedAttr}>
+          <span class="source-badge orphaned">Orphaned</span>
+          <span class="recon-missing-date">${escapeHtml(txn.date || '—')}</span>
+          <span class="recon-missing-desc">${escapeHtml(txn.description || txn.name || '—')}</span>
+          <span class="recon-missing-amount">${_formatCurrency(txn.amount)}</span>
+          <span class="recon-missing-category">${escapeHtml(txn.user_category || '—')}</span>
+          <span class="recon-missing-actions">
+            ${deleteButton}
+            ${matchButton}
+          </span>
+        </div>
+      `;
+}
+
 // ─── Orphaned transaction checkbox/action helpers ───────────
 
 function _toggleAllOrphanedCheckboxes(checked) {
-  const checkboxes = document.querySelectorAll('.recon-missing-checkbox');
+  // An orphan on a closed account cannot be acted on, so Select All skips it.
+  const checkboxes = document.querySelectorAll('.recon-missing-checkbox:not(:disabled)');
   checkboxes.forEach(cb => { cb.checked = checked; });
 }
 

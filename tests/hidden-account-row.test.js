@@ -16,6 +16,9 @@ function loadSidebar(sandboxGlobals = {}) {
     transactions: [],
     selectedAccountMode: 'all',
     selectedAccountId: null,
+    // The page's escaper, from transactions/utils.js.
+    escapeHtml: text => String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
     ...sandboxGlobals,
   };
   vm.runInNewContext(

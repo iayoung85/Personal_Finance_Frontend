@@ -51,8 +51,10 @@ async function fetchAccounts() {
   const showMask = config.showMaskWithName !== false;
   (data.banks || []).forEach(bank => {
     const bankName = bank.bank_name || bank.custom_name || bank.institution_id || 'Bank';
+    // Closed and hidden accounts are read too, with their state: a bill
+    // already on one keeps it in its form, and the page's filter can pick
+    // it. Each form offers only what isAccountOffered allows.
     (bank.accounts || []).forEach(account => {
-      if (!isAccountOffered(account)) return;
       const mask = account.effective_mask || account.user_mask || account.mask;
       let namePart = account.custom_name || account.account_name || 'Account';
       if (showMask && mask && !namePart.includes(mask)) {
@@ -62,7 +64,11 @@ async function fetchAccounts() {
         account_id: account.account_id,
         display_name: `${bankName} - ${namePart}`,
         bank_name: bankName,
-        transfer_label: account.transfer_label || null
+        transfer_label: account.transfer_label || null,
+        is_closed: Boolean(account.is_closed),
+        is_hidden: Boolean(account.is_hidden),
+        is_archived: Boolean(account.is_archived),
+        status: account.status || null
       });
     });
   });

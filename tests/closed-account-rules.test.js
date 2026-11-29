@@ -7,9 +7,15 @@ const vm = require('node:vm');
 const read = relPath => fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
 
+// The closed-account sentence is shared by every page, so each page's file
+// is loaded after the shared file that holds it.
 function load(relPath, exportNames, globals = {}) {
-  const sandbox = { module: { exports: {} }, console, ...globals };
-  vm.runInNewContext(`${read(relPath)}\nmodule.exports = { ${exportNames} };`, sandbox, { filename: relPath });
+  const sandbox = { module: { exports: {} }, console, URLSearchParams, ...globals };
+  vm.runInNewContext(
+    `${read('shared/close-dialog-link.js')}\n${read(relPath)}\nmodule.exports = { ${exportNames} };`,
+    sandbox,
+    { filename: relPath },
+  );
   return sandbox.module.exports;
 }
 
@@ -19,7 +25,7 @@ const types = load(
 );
 const accountsPage = load(
   'accounts/utils.js',
-  'isBankClosed, groupBanksForSidebar, closeBankDisabledReason, isInvestmentSwitch, CLOSED_ACCOUNT_ACTION_REASON',
+  'isBankClosed, groupBanksForSidebar, closeBankDisabledReason, isInvestmentSwitch, CLOSED_ACCOUNT_EDIT_REASON',
 );
 const investments = load('investments/utils.js', 'csvClosedAccountRefusal');
 
@@ -155,7 +161,8 @@ test('only a change to or from an investment account is the switch a closed acco
   assert.equal(accountsPage.isInvestmentSwitch('investment', 'credit'), true);
   assert.equal(accountsPage.isInvestmentSwitch('depository', 'credit'), false);
   assert.equal(accountsPage.isInvestmentSwitch('investment', 'investment'), false);
-  assert.equal(accountsPage.CLOSED_ACCOUNT_ACTION_REASON, 'This account is closed. Reopen first.');
+  // The Accounts page shows the same closed-account sentence as the Transactions page.
+  assert.equal(accountsPage.CLOSED_ACCOUNT_EDIT_REASON, types.CLOSED_ACCOUNT_EDIT_REASON);
 });
 
 // ── The Investments page ────────────────────────────────────

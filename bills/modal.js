@@ -40,7 +40,10 @@
 
 // ── Module State ─────────────────────────────────────────────
 let _billModalEditingId = null;
+// The Account dropdown's choices, and the "[" transfer picker's: each is
+// the offered accounts plus the one the bill already uses there.
 let _billModalAccounts = [];
+let _billModalTransferAccounts = [];
 let _billModalCategories = [];
 // Hidden labels stay legal on a bill but are never offered; the main
 // category and each allocation keep the hidden value they opened with.
@@ -424,7 +427,10 @@ async function openBillModal(billId, options = {}) {
   _billModalEnsureDOM();
 
   _billModalEditingId = billId || null;
-  _billModalAccounts = options.accounts || [];
+  const accountChoices = billModalAccountChoices(
+    options.accounts || [], _billModalEditingId ? options.bill : null);
+  _billModalAccounts = accountChoices.accountChoices;
+  _billModalTransferAccounts = accountChoices.transferChoices;
   _billModalOnSave = options.onSave || null;
   _billModalOnToggle = options.onToggle || null;
   _billModalBill = _billModalEditingId && options.bill ? options.bill : null;
@@ -612,6 +618,37 @@ function _billModalApplyPrefill(prefill) {
 }
 
 // ── Account Dropdown ─────────────────────────────────────────
+
+/**
+ * The accounts the bill form lists. A new bill is offered only what a
+ * picker offers. A bill being edited also keeps its own account in the
+ * Account dropdown and its transfer destination in the transfer picker,
+ * each marked with why it is not offered, so a bill on a closed or hidden
+ * account opens with it chosen and saves without being moved.
+ *
+ * @param {Array<{account_id: string, display_name: string, is_closed?: boolean,
+ *   is_hidden?: boolean, is_archived?: boolean}>} accounts Every account the page holds.
+ * @param {{account_id?: string|null, transfer_account_id?: string|null}|null} bill
+ *   The bill being edited, or null for a new one.
+ * @returns {{accountChoices: Array<object>, transferChoices: Array<object>}}
+ */
+function billModalAccountChoices(accounts, bill) {
+  const keptAccountId = bill ? bill.account_id : null;
+  const keptTransferId = bill ? bill.transfer_account_id : null;
+  // The transfer label is taken from the unmarked name, so picking a kept
+  // account never writes the "(closed)" mark into a category.
+  const choicesKeeping = keptId => (accounts || [])
+    .filter(account => isAccountListedInPicker(account, keptId))
+    .map(account => ({
+      ...account,
+      display_name: accountPickerLabel(account.display_name, account),
+      transfer_label: account.transfer_label || `[${account.display_name}]`
+    }));
+  return {
+    accountChoices: choicesKeeping(keptAccountId),
+    transferChoices: choicesKeeping(keptTransferId)
+  };
+}
 
 function _billModalPopulateAccountDropdown() {
   const select = document.getElementById('bill-account');
@@ -2196,7 +2233,7 @@ function _billModalWireCategoryAutocomplete() {
 // Account mode for the "[" picker; the bill's own account is never offered.
 function _billModalTransferAccountsConfig() {
   return {
-    accounts: _billModalAccounts,
+    accounts: _billModalTransferAccounts,
     excludeAccountId: () => document.getElementById('bill-account')?.value || null,
   };
 }

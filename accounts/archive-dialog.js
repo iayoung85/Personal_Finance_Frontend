@@ -191,7 +191,7 @@ function _archiveDialogDraw(preview) {
   });
   const model = state.model;
 
-  const listedIds = new Set(model.transfers ? model.transfers.accounts.map(entry => entry.accountId) : []);
+  const listedIds = new Set(model.ticks ? model.ticks.accounts.map(entry => entry.accountId) : []);
   state.ticked = new Set([...state.ticked].filter(accountId => listedIds.has(accountId)));
 
   document.getElementById('archive-modal-title').textContent = model.title;
@@ -230,21 +230,23 @@ function _archiveDialogBodyHtml(model, ticked) {
     html += _archiveSectionHtml(section);
   }
 
-  if (model.transfers) {
-    const transfers = model.transfers;
-    html += `<section class="archive-section archive-transfers">
-      <h3 class="archive-section-heading">${_escapeHtml(transfers.heading)}</h3>
-      <p>${_escapeHtml(transfers.lead)}</p>
+  // The one tick section: the transfers an archive unlinks, or the archived
+  // accounts a bank close closes with the rest.
+  if (model.ticks) {
+    const ticks = model.ticks;
+    html += `<section class="archive-section archive-ticks">
+      <h3 class="archive-section-heading">${_escapeHtml(ticks.heading)}</h3>
+      <p>${_escapeHtml(ticks.lead)}</p>
       <div class="archive-tick-list">
-        ${transfers.accounts.map(entry => `
+        ${ticks.accounts.map(entry => `
           <label class="archive-tick">
             <input type="checkbox" data-account-id="${_escapeHtml(entry.accountId)}"${ticked.has(entry.accountId) ? ' checked' : ''}>
             <span class="archive-tick-name">${_escapeHtml(entry.name)}</span>
-            <span class="archive-tick-count">${_escapeHtml(entry.countText)}</span>
+            <span class="archive-tick-detail">${_escapeHtml(entry.detail)}</span>
           </label>`).join('')}
       </div>
       <ul class="archive-notes">
-        ${transfers.notes.map(note => `<li>${_escapeHtml(note)}</li>`).join('')}
+        ${ticks.notes.map(note => `<li>${_escapeHtml(note)}</li>`).join('')}
       </ul>
     </section>`;
   }
@@ -259,7 +261,8 @@ function _archiveDialogBodyHtml(model, ticked) {
       <div class="archive-group-list">
         ${model.groups.map(group => `
           <div class="archive-group">
-            <div class="archive-group-name">${_escapeHtml(group.name)}</div>
+            <div class="archive-group-name">${_escapeHtml(group.name)}${(group.tags || []).map(tag =>
+              ` <span class="badge badge-archived account-set-tag">${_escapeHtml(tag)}</span>`).join('')}</div>
             <ul class="archive-group-lines">
               ${group.lines.map(line => `<li>${_escapeHtml(line)}</li>`).join('')}
             </ul>

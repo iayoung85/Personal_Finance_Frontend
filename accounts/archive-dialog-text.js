@@ -331,8 +331,10 @@ function archiveBlockingBillItems(bills, formatDate) {
 }
 
 /**
- * The transfers section, or null when nothing will be unlinked.
- * @returns {{heading: string, lead: string, accounts: Array<{accountId: string, name: string, countText: string}>, notes: string[]}|null}
+ * The transfers section, or null when nothing will be unlinked. It is the
+ * dialog's tick section for an archive or an unarchive: each account
+ * listed must be ticked before the confirm button works.
+ * @returns {{heading: string, lead: string, accounts: Array<{accountId: string, name: string, detail: string}>, notes: string[]}|null}
  */
 function _archiveTransfersSection(wording, scope, unlinkedTransfers, catchAllLabel) {
   const entries = Array.isArray(unlinkedTransfers)
@@ -346,7 +348,7 @@ function _archiveTransfersSection(wording, scope, unlinkedTransfers, catchAllLab
     accounts: entries.map(entry => ({
       accountId: entry.account_id,
       name: entry.account_name || 'An account',
-      countText: archiveCountText(Number(entry.count), 'transfer')
+      detail: archiveCountText(Number(entry.count), 'transfer')
     })),
     notes: [
       `In each account listed, these rows move to ${label}.`,
@@ -385,7 +387,8 @@ function _archiveBankGroup(wording, accountPreview, formatDate, catchAllLabel) {
   });
   return {
     name: accountPreview.account_name || 'An account',
-    lines
+    lines,
+    tags: []
   };
 }
 
@@ -411,9 +414,10 @@ function _archiveBankGroup(wording, accountPreview, formatDate, catchAllLabel) {
  *     bills: Array<object>, rows: Array<object>, holdings: string[], retryable: boolean}|null,
  *   meaning: string,
  *   sections: Array<{key: string, heading: string, lines: string[], items?: Array<object>}>,
- *   transfers: object|null,
+ *   ticks: {heading: string, lead: string, accounts: Array<{accountId: string, name: string, detail: string}>,
+ *     notes: string[]}|null,
  *   trailingSections: Array<{key: string, heading: string, lines: string[], items?: Array<object>}>,
- *   groups: Array<{name: string, lines: string[]}>,
+ *   groups: Array<{name: string, lines: string[], tags: string[]}>,
  *   successVerb: string, subjectName: string
  * }}
  */
@@ -455,7 +459,7 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
     { key: 'net-worth', heading: 'Net worth', lines: [wording.netWorth(scope, preview.balance)] }
   ];
 
-  const transfers = _archiveTransfersSection(wording, scope, preview.unlinked_transfers, catchAllLabel);
+  const ticks = _archiveTransfersSection(wording, scope, preview.unlinked_transfers, catchAllLabel);
 
   const trailingSections = [];
   if (wording.newRows && _archivePreviewIsConnected(scope, preview)) {
@@ -490,7 +494,7 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
     refusal,
     meaning: wording.meaning(scope, preview),
     sections,
-    transfers,
+    ticks,
     trailingSections,
     groups,
     successVerb: wording.success
@@ -561,28 +565,28 @@ function _archiveSetTrailingSections(preview, accountSections) {
 }
 
 /**
- * Whether the confirm button may be pressed, and if not, why.
+ * Whether the confirm button may be pressed, and if not, why. Every
+ * account in the model's tick section (the transfers an archive unlinks,
+ * the archived accounts a bank close closes) must be ticked first.
  *
  * @param {ReturnType<typeof buildArchiveDialogModel>} model
- * @param {Iterable<string>} tickedAccountIds The accounts ticked under Transfers to unlink.
+ * @param {Iterable<string>} tickedAccountIds The accounts ticked in the tick section.
  * @returns {{enabled: boolean, reason: string}}
  */
 function archiveConfirmState(model, tickedAccountIds) {
-  if (model.refusal && model.refusal.retryable) {
-    return { enabled: true, reason: '' };
-  }
-  if (model.refusal) {
+  if (model.refusal && !model.refusal.retryable) {
     return { enabled: false, reason: `${model.confirmLabel} is not available. The reason is at the top.` };
   }
   const ticked = new Set(tickedAccountIds || []);
-  const listed = model.transfers ? model.transfers.accounts : [];
+  const listed = model.ticks ? model.ticks.accounts : [];
   const unticked = listed.filter(entry => !ticked.has(entry.accountId));
   if (unticked.length > 0) {
+    const where = model.ticks.heading;
     return {
       enabled: false,
       reason: unticked.length === listed.length && listed.length > 1
-        ? 'Tick each account under Transfers to unlink to agree.'
-        : `Tick ${unticked.length === 1 ? unticked[0].name : `the other ${unticked.length} accounts`} under Transfers to unlink to agree.`
+        ? `Tick each account under ${where} to agree.`
+        : `Tick ${unticked.length === 1 ? unticked[0].name : `the other ${unticked.length} accounts`} under ${where} to agree.`
     };
   }
   return { enabled: true, reason: '' };
@@ -660,8 +664,8 @@ const _CLOSE_ROW_STATUS_TEXT = {
 // The fields of one account's section in a close preview or refusal.
 const _CLOSE_SECTION_FIELDS = [
   'allowed', 'blockers', 'sentence', 'balance', 'blocking_rows', 'blocking_bills',
-  'plaid_holdings', 'holdings_checked_on_close', 'is_closed', 'is_hidden',
-  'plaid_connected', 'connection_status'
+  'plaid_holdings', 'holdings_checked_on_close', 'is_closed', 'is_hidden', 'is_archived',
+  'last_transaction_date', 'plaid_connected', 'connection_status'
 ];
 
 /**
@@ -744,11 +748,32 @@ function closeSectionIsBlocked(section) {
   return Array.isArray(section.blockers) && section.blockers.length > 0;
 }
 
+/**
+ * Whether a close preview's account section is an archived account. A
+ * section without the field is read as not archived.
+ * @param {{is_archived?: boolean}} section
+ * @returns {boolean}
+ */
+function closeSectionIsArchived(section) {
+  return Boolean(section && section.is_archived);
+}
+
+/**
+ * Why a blocked account cannot be closed: the API's own sentence for it,
+ * or a plain one when the section carries none. The dialog and the
+ * several-accounts picker both show this.
+ * @param {{sentence?: string|null}} section
+ * @returns {string}
+ */
+function closeSectionReason(section) {
+  return section.sentence || 'It is not finished, so it cannot be closed yet.';
+}
+
 /** One account's lines inside a bank's or a set's close dialog. */
 function _closeAccountGroup(section, formatDate) {
   const lines = [`Balance ${_archiveMoneyText(section.balance)}`];
   if (closeSectionIsBlocked(section)) {
-    lines.push(section.sentence || 'It is not finished, so it cannot be closed yet.');
+    lines.push(closeSectionReason(section));
   } else {
     lines.push('Ready to close');
   }
@@ -756,7 +781,41 @@ function _closeAccountGroup(section, formatDate) {
     lines.push(_closeHoldingsSentence(section.plaid_holdings, 'in it', formatDate));
   }
   if (section.is_hidden) lines.push('Hidden as well; closing does not change that');
-  return { name: section.account_name || 'An account', lines };
+  return {
+    name: section.account_name || 'An account',
+    lines,
+    tags: closeSectionIsArchived(section) ? ['Archived'] : []
+  };
+}
+
+/**
+ * The tick section of a bank close that can go ahead: each archived account
+ * under the bank is closed with the rest, so each needs its own tick, as
+ * each account an archive unlinks does. Null when none is archived.
+ * @param {Array<object>} accountSections The preview's `accounts`.
+ * @returns {{heading: string, lead: string, accounts: Array<{accountId: string, name: string, detail: string}>, notes: string[]}|null}
+ */
+function _closeArchivedTicks(accountSections) {
+  const archived = accountSections.filter(section => closeSectionIsArchived(section) && !section.is_closed);
+  if (archived.length === 0) return null;
+  const single = archived.length === 1;
+  const subject = single
+    ? `${archived[0].account_name || 'An account'} is archived, and closing the bank closes it too.`
+    : `${archiveCountText(archived.length, 'account')} under this bank are archived, and closing the bank closes them too.`;
+  return {
+    heading: 'Archived accounts to close',
+    lead: `${subject} Tick ${single ? 'it' : 'each one'} to agree.`,
+    accounts: archived.map(section => ({
+      accountId: section.account_id,
+      name: section.account_name || 'An account',
+      detail: `Balance ${_archiveMoneyText(section.balance)}`
+    })),
+    notes: [
+      `${single ? 'It stays' : 'They stay'} archived, so ${single ? 'its' : 'their'} transactions stay out of your books.`,
+      'To keep an archived account open, cancel, then delete it, or move it to another bank if it was never '
+        + 'connected to Plaid.'
+    ]
+  };
 }
 
 /** The sections of a close that is described before it is made. */
@@ -948,7 +1007,7 @@ function _buildCloseDialogModel(preview, scope, wording, formatDate, options) {
       // names the accounts in its sentence and gives each one's reason here.
       accounts: isAccount ? [] : blockedSections.map(section => ({
         name: section.account_name || 'An account',
-        sentence: section.sentence || 'It is not finished.'
+        sentence: closeSectionReason(section)
       })),
       bills: archiveBlockingBillItems(preview.blocking_bills, formatDate),
       rows: closeBlockingRowItems(preview.blocking_rows, formatDate),
@@ -964,7 +1023,7 @@ function _buildCloseDialogModel(preview, scope, wording, formatDate, options) {
   const trailingSections = [];
   const alreadyClosed = Array.isArray(preview.already_closed) ? preview.already_closed : [];
   if (!isReopen && alreadyClosed.length) {
-    const names = alreadyClosed.map(entry => entry.account_name || 'An account').join(', ');
+    const names = _archiveNameList(alreadyClosed.map(entry => entry.account_name || 'An account'));
     const single = alreadyClosed.length === 1;
     trailingSections.push({
       key: 'already-closed',
@@ -976,6 +1035,13 @@ function _buildCloseDialogModel(preview, scope, wording, formatDate, options) {
   const groups = !isAccount && !isReopen
     ? accountSections.map(section => _closeAccountGroup(section, formatDate))
     : [];
+
+  // A refusal that can be tried again (Plaid could not be asked) still
+  // closes the archived accounts when it goes through, so they keep their ticks.
+  const closeCanGoAhead = !refusal || refusal.retryable;
+  const ticks = scope === ARCHIVE_SCOPE_BANK && !isReopen && closeCanGoAhead
+    ? _closeArchivedTicks(accountSections)
+    : null;
 
   return {
     action: preview.action,
@@ -989,7 +1055,7 @@ function _buildCloseDialogModel(preview, scope, wording, formatDate, options) {
     refusal,
     meaning: wording.meaning(scope, preview),
     sections,
-    transfers: null,
+    ticks,
     trailingSections,
     groups,
     successVerb: wording.success

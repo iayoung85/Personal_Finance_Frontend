@@ -112,11 +112,11 @@ function _renderAccountMappingDropdown(csvName, currentMapping) {
   // Collect account IDs already mapped by OTHER CSV accounts (not this one)
   const usedAccountIds = _getUsedAccountIds(csvName);
 
-  // Only accounts a picker offers are listed. The account this row is
-  // already mapped to stays listed whatever its state, so a mapping made
-  // from one of the app's own files still shows what it points at.
+  // Only accounts a picker offers are listed, plus the one this row is
+  // already mapped to whatever its state, so a mapping made from one of the
+  // app's own files still shows what it points at.
   const listedAccounts = accounts.filter(accountRecord =>
-    isAccountOffered(accountRecord) || accountRecord.account_id === selectedTarget);
+    isAccountListedInPicker(accountRecord, selectedTarget));
 
   // Group existing accounts by bank, sort alphabetically by label
   const offlineAccounts = listedAccounts
@@ -129,7 +129,7 @@ function _renderAccountMappingDropdown(csvName, currentMapping) {
   if (offlineAccounts.length > 0) {
     html += '<optgroup label="Offline / Manual Accounts">';
     for (const accountRecord of offlineAccounts) {
-      const displayName = _buildAccountLabel(accountRecord);
+      const displayName = accountPickerLabel(_buildAccountLabel(accountRecord), accountRecord);
       const isSelected = selectedAction === 'map' && selectedTarget === accountRecord.account_id;
       const isUsed = usedAccountIds.has(accountRecord.account_id);
       const usedSuffix = isUsed ? ' ⚠ (already mapped)' : '';
@@ -143,7 +143,7 @@ function _renderAccountMappingDropdown(csvName, currentMapping) {
   if (linkedAccounts.length > 0) {
     html += '<optgroup label="🔗 Plaid-Linked">';
     for (const accountRecord of linkedAccounts) {
-      const displayName = _buildAccountLabel(accountRecord);
+      const displayName = accountPickerLabel(_buildAccountLabel(accountRecord), accountRecord);
       const isSelected = selectedAction === 'map' && selectedTarget === accountRecord.account_id;
       const isUsed = usedAccountIds.has(accountRecord.account_id);
       const usedSuffix = isUsed ? ' ⚠ (already mapped)' : '';

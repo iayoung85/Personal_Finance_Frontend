@@ -444,11 +444,13 @@ function _populateAccountFilter() {
   if (!select) return;
   const currentValue = select.value;
   select.innerHTML = '<option value="">All Accounts</option>';
+  // allAccounts holds closed and hidden accounts too, so a bill on one can
+  // still be filtered to; such an account is marked.
   accountsUsedByBills(allAccounts, allBills)
     .forEach(account => {
       const option = document.createElement('option');
       option.value = account.account_id;
-      option.textContent = account.display_name;
+      option.textContent = accountPickerLabel(account.display_name, account);
       select.appendChild(option);
     });
   select.value = currentValue;

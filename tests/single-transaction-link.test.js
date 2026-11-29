@@ -25,7 +25,10 @@ const search = load(
 const filters = load(
   ['transactions/filters.js'],
   'forecastHorizonRuling, viewSwitchKeepsRowOut',
-  { TXN_TYPE: { BILL_FUTURE: 'BILL_FUTURE', MANUAL_FUTURE: 'MANUAL_FUTURE' } },
+  {
+    TXN_TYPE: { BILL_FUTURE: 'BILL_FUTURE', MANUAL_FUTURE: 'MANUAL_FUTURE' },
+    isTransferCategory: str => /^\[.+\]$/.test((str || '').trim()),
+  },
 );
 const links = load(
   ['transactions/categories.js', 'transactions/category-filter.js'],
@@ -88,7 +91,7 @@ test('a row inside the forecast, or of a type the forecast does not limit, is li
 
 // ── The pending and hidden switches ─────────────────────────
 
-const switchesOff = { showPending: false, showHidden: false, unreviewedOnly: false };
+const switchesOff = { showPending: false, showHidden: false, hideTransfers: false, unreviewedOnly: false };
 
 test('with the switches off, a bank hold and a hidden row are left out of an ordinary view', () => {
   assert.equal(filters.viewSwitchKeepsRowOut({ pending: true }, switchesOff, false), true);
@@ -107,6 +110,25 @@ test('a switch that is on, or the unreviewed queue, lists those rows as before',
   assert.equal(filters.viewSwitchKeepsRowOut({ is_hidden: true }, { ...switchesOff, showHidden: true }, false), false);
   assert.equal(filters.viewSwitchKeepsRowOut({ pending: true }, { ...switchesOff, showHidden: true }, false), true);
   assert.equal(filters.viewSwitchKeepsRowOut({ pending: true, is_hidden: true }, { ...switchesOff, unreviewedOnly: true }, false), false);
+});
+
+// ── The hide-transfers setting ──────────────────────────────
+
+const transferRow = { user_category: '[Chase Checking]' };
+const hidingTransfers = { ...switchesOff, hideTransfers: true };
+
+test('with Hide transfers on, a transfer row is left out of an ordinary view', () => {
+  assert.equal(filters.viewSwitchKeepsRowOut(transferRow, hidingTransfers, false), true);
+  assert.equal(filters.viewSwitchKeepsRowOut({ user_category: 'Food: Groceries' }, hidingTransfers, false), false);
+  assert.equal(filters.viewSwitchKeepsRowOut(transferRow, switchesOff, false), false);
+});
+
+test('the row a link names is listed when it is a transfer, whatever Hide transfers says', () => {
+  assert.equal(filters.viewSwitchKeepsRowOut(transferRow, hidingTransfers, true), false);
+});
+
+test('the unreviewed queue lists transfer rows with Hide transfers on, as before', () => {
+  assert.equal(filters.viewSwitchKeepsRowOut(transferRow, { ...hidingTransfers, unreviewedOnly: true }, false), false);
 });
 
 // ── The links the close dialog writes ───────────────────────

@@ -325,7 +325,7 @@ function _buildAccountActions(account) {
     resetDescription = 'Delete all historical Plaid transaction data and re-derive opening balance from next sync.';
   }
   const resetButton = account.is_closed
-    ? `<span class="action-disabled-wrap" title="${CLOSED_ACCOUNT_ACTION_REASON}"><button class="btn-warn btn-sm" disabled>Reset</button></span>`
+    ? `<span class="action-disabled-wrap" title="${CLOSED_ACCOUNT_EDIT_REASON}"><button class="btn-warn btn-sm" disabled>Reset</button></span>`
     : `<button class="btn-warn btn-sm" onclick="openResetAccountModal('${account.account_id}', '${account.origin}', '${account.connection_status}')">Reset</button>`;
   actions += _actionItem(
     'Reset Account',
@@ -542,7 +542,7 @@ function promptChangeCategory(accountId, currentCategory, currentSubcategory) {
 
   const newCategory = categoryKeys[choiceIndex];
   if (isClosed && isInvestmentSwitch(currentCategory, newCategory)) {
-    showToast(`${CLOSED_ACCOUNT_ACTION_REASON} A closed account cannot switch to or from an investment account.`, 'error');
+    showToast(`${CLOSED_ACCOUNT_EDIT_REASON} A closed account cannot switch to or from an investment account.`, 'error');
     return;
   }
   const subcategories = categoriesReference[newCategory]?.subtypes || [];

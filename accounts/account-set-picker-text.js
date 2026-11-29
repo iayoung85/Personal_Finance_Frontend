@@ -63,7 +63,7 @@ function accountSetPickerWording(mode) {
 
 /** Whether an account counts as archived: by its own flag or its bank's. */
 function _accountSetIsArchived(account, bank) {
-  return Boolean(account.is_archived || account.status === 'archived' || (bank && bank.is_archived));
+  return isAccountArchived(account) || Boolean(bank && bank.is_archived);
 }
 
 /**
@@ -124,7 +124,7 @@ function accountSetGreyedReasons(mode, preview) {
       const reason = _accountSetArchiveReason(section);
       if (reason) reasons.set(section.account_id, reason);
     } else if (mode === ACCOUNT_SET_MODE_CLOSE && closeSectionIsBlocked(section)) {
-      reasons.set(section.account_id, section.sentence || 'It is not finished, so it cannot be closed yet.');
+      reasons.set(section.account_id, closeSectionReason(section));
     }
   });
   return reasons;

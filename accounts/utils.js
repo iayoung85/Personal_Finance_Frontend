@@ -135,9 +135,6 @@ function groupBanksForSidebar(banks) {
   return groups;
 }
 
-// Shown on each control the API refuses while an account is closed.
-const CLOSED_ACCOUNT_ACTION_REASON = 'This account is closed. Reopen first.';
-
 /**
  * Whether changing an account's type from one category to another is the
  * switch to or from an investment account, which rebuilds its rows.

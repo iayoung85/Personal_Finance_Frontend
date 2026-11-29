@@ -432,6 +432,15 @@ body[data-nav-mode="collapsed"] .page-header {
   background: var(--color-warning-bg);
 }
 
+/* A menu item the API refuses stays in the menu, grayed, with the reason on hover. */
+.account-ctx-item-disabled,
+.account-ctx-item-disabled:hover {
+  color: var(--text-muted);
+  background: none;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 /* A menu item that leads to another page is a link, drawn like the rest. */
 a.account-ctx-item {
   display: block;
@@ -515,6 +524,12 @@ a.account-ctx-item {
   text-transform: uppercase;
   color: var(--text-muted);
   cursor: default;
+}
+
+.sidebar-hidden-list > .sidebar-closed-subtitle:first-child {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
 }
 
 .sidebar-closed-hidden-tag {
@@ -5255,6 +5270,16 @@ td[data-closed-lock] {
 
 .btn-recon:hover {
   background: var(--bg-surface-elevated);
+}
+
+/* An action the API refuses stays in place, grayed, with the reason on hover. */
+.btn-recon:disabled,
+.btn-recon:disabled:hover {
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .btn-recon-bulk-delete {

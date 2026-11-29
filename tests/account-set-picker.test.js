@@ -9,7 +9,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 const box = { module: { exports: {} } };
 vm.runInNewContext(
-  `${read('accounts/utils.js')}\n${read('accounts/archive-dialog-text.js')}\n${read('accounts/account-set-picker-text.js')}\n`
+  `${read('shared/account-offered.js')}\n${read('accounts/utils.js')}\n${read('accounts/archive-dialog-text.js')}\n${read('accounts/account-set-picker-text.js')}\n`
     + 'module.exports = { buildAccountSetPickerModel, accountSetRequest, accountSetCheckRequest, '
     + 'accountSetTickBank, accountSetTickHidden, accountSetBankTickState, accountSetNextState, '
     + 'accountSetKeepSelectable, buildArchiveDialogModel, archiveConfirmState, archivePreviewWithRefusal, '
@@ -359,9 +359,9 @@ test('archiving several accounts: totals on top, a group per account, and a tick
     '120 transactions, dated Jan 5, 2024 to Nov 2, 2026, leave the transactions list, the reports, the Budget and spending alerts.');
   assert.equal(sectionLines(model, 'net-worth')[0],
     'Their balance of $25.00 leaves your net worth today, and the balance report leaves them out of past periods too.');
-  assert.equal(model.transfers.lead,
+  assert.equal(model.ticks.lead,
     '3 transfers between these accounts and your other accounts will be unlinked. Tick each account to agree to its unlinks.');
-  assert.deepEqual(plain(model.transfers.accounts), [{ accountId: 'acc_mine', name: 'My Checking', countText: '3 transfers' }]);
+  assert.deepEqual(plain(model.ticks.accounts), [{ accountId: 'acc_mine', name: 'My Checking', detail: '3 transfers' }]);
   assert.deepEqual(plain(model.groups.map(group => group.name)), ['Cash', 'Checking']);
   assert.deepEqual(plain(sectionLines(model, 'kept-links')),
     ['A transfer between two of these accounts stays linked, since both sides are archived together.']);
@@ -424,7 +424,7 @@ test('unarchiving several accounts names the banks that come back and the accoun
   assert.equal(model.title, 'Unarchive Accounts');
   assert.equal(model.meaning,
     'These 2 accounts come back into your books: the transactions list, the reports, the Budget, spending alerts and net worth.');
-  assert.equal(model.transfers, null);
+  assert.equal(model.ticks, null);
   assert.deepEqual(plain(sectionLines(model, 'kept-links')),
     ['A transfer between two of these accounts stays linked, since both sides come back together.']);
   assert.deepEqual(plain(sectionLines(model, 'banks')), [

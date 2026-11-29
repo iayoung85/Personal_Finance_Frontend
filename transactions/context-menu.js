@@ -1101,11 +1101,13 @@ async function _handleContextEditSchedule(txnData) {
 /**
  * Shared helper: build accounts list for the bill modal and open it.
  * Converts the transactions-page `accounts` array shape to the
- * {account_id, display_name} format that bills/modal.js expects.
+ * {account_id, display_name} format that bills/modal.js expects. Every
+ * account goes in with its state: the modal offers only what a picker
+ * offers, and keeps the accounts a bill being edited already uses.
  */
 function _openInlineBillModal(billId, extraOptions) {
   const billModalAccounts = accounts
-    .filter(isAccountOffered)
+    .slice()
     .sort((a, b) => {
       const nameA = a.bank_name ? `${a.bank_name} - ${a.custom_name || a.account_name}` : (a.custom_name || a.account_name || '');
       const nameB = b.bank_name ? `${b.bank_name} - ${b.custom_name || b.account_name}` : (b.custom_name || b.account_name || '');
@@ -1117,6 +1119,10 @@ function _openInlineBillModal(billId, extraOptions) {
         ? `${acct.bank_name} - ${acct.custom_name || acct.account_name || 'Account'} (${acct.mask || '****'})`
         : `${acct.custom_name || acct.account_name || 'Account'} (${acct.mask || '****'})`,
       transfer_label: acct.transfer_label || null,
+      is_closed: Boolean(acct.is_closed),
+      is_hidden: Boolean(acct.is_hidden),
+      is_archived: Boolean(acct.is_archived),
+      status: acct.status || null,
     }));
 
   // A save and a Pause or Resume both answer with the bill's rebuilt

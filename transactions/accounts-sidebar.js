@@ -664,7 +664,7 @@ function renderAccountsSidebar() {
   }, 0);
 
   // Where each account is drawn: among the categories, or inside the Hidden
-  // Accounts group as a hidden row or under its Closed sub-list.
+  // Accounts group as a hidden row or under the Closed group.
   const sidebarGroups = groupSidebarAccounts(accounts);
   const byDisplayName = (a, b) => _buildAccountDisplayName(a).localeCompare(_buildAccountDisplayName(b));
   const listedAccounts = sidebarGroups.listed;
@@ -795,8 +795,9 @@ function renderAccountsSidebar() {
     renderCategoryBlock(cat);
   });
 
-  // ===== HIDDEN ACCOUNTS TOGGLE & LIST, WITH ITS CLOSED SUB-LIST =====
-  if (hiddenGroupAccounts.length > 0) {
+  // ===== HIDDEN ACCOUNTS TOGGLE & LIST: THE HIDDEN GROUP, THEN CLOSED =====
+  const hiddenHeader = hiddenGroupHeaderCount(sidebarGroups);
+  if (hiddenHeader.shown) {
     // The total is the money the sums above leave out: the hidden accounts.
     const hiddenTotal = sumAccountBalances(accounts.filter(acc => acc.is_hidden));
     const hiddenTotalStr = formatSidebarCurrency(hiddenTotal);
@@ -817,7 +818,7 @@ function renderAccountsSidebar() {
       hiddenUnreviewedCount, 'margin-left: 6px; vertical-align: middle;');
     html += `
       <div class="sidebar-hidden-toggle ${toggleClass}"${toggleTitle} onclick="_toggleHiddenAccountsView()">
-        <span>${_hiddenGroupMarkerHtml(hiddenGroupOpen, hiddenGroupLocked)} Hidden Accounts (${hiddenGroupAccounts.length})</span>${hiddenUnreviewedBadge}
+        <span>${_hiddenGroupMarkerHtml(hiddenGroupOpen, hiddenGroupLocked)} Hidden Accounts (${hiddenHeader.hiddenCount})</span>${hiddenUnreviewedBadge}
         <span class="${hiddenTotalClass}" style="margin-left: auto; font-size: 12px;">${hiddenTotalStr}</span>
       </div>
     `;
@@ -828,7 +829,7 @@ function renderAccountsSidebar() {
         html += _renderHiddenAccountRow(acc, formatSidebarCurrency);
       });
       if (closedAccounts.length > 0) {
-        html += `<div class="sidebar-closed-subtitle" title="${CLOSED_SUBLIST_HINT}">Closed (${closedAccounts.length})</div>`;
+        html += `<div class="sidebar-closed-subtitle" title="${CLOSED_GROUP_HINT}">Closed (${hiddenHeader.closedCount})</div>`;
         closedAccounts.forEach(acc => {
           html += _renderHiddenAccountRow(acc, formatSidebarCurrency);
         });
@@ -926,7 +927,7 @@ function _renderSidebarAccountItem(acc, formatSidebarCurrency) {
          onclick="selectAccount('${acc.account_id}', true)"
          oncontextmenu="event.preventDefault(); _showAccountContextMenu(event, '${acc.account_id}', false)">
       <div class="sidebar-account-label">
-        ${syncDot}<span class="sidebar-account-name-text" title="${displayName}">${displayNameMain}</span><span class="sidebar-account-mask">${displayNameSuffix}</span>${unreviewedBadge}
+        ${syncDot}<span class="sidebar-account-name-text" title="${escapeHtml(displayName)}">${escapeHtml(displayNameMain)}</span><span class="sidebar-account-mask">${escapeHtml(displayNameSuffix)}</span>${unreviewedBadge}
       </div>
       <div class="${balanceColorClass} sidebar-balance-cell">${mismatchDot}${balanceStr}</div>
     </div>
@@ -947,7 +948,7 @@ const HIDDEN_GROUP_LOCKED_REASON =
  * @param {string} mode - selectedAccountMode ('all' or 'single')
  * @param {string|null} selectedId - selectedAccountId
  * @param {Array<{account_id: string}>} hiddenAccounts - every row of the
- *   group: the hidden accounts and the Closed sub-list
+ *   group: the hidden accounts and the Closed group
  * @returns {boolean}
  */
 function _isHiddenGroupLocked(mode, selectedId, hiddenAccounts) {
@@ -988,7 +989,7 @@ function _hiddenGroupMarkerHtml(open, locked) {
  * @param {Array<{is_hidden?: boolean, is_closed?: boolean}>} accountList The page's accounts.
  * @returns {{listed: Array<object>, hidden: Array<object>, closed: Array<object>}}
  *   listed: drawn among the categories. hidden: the Hidden Accounts rows.
- *   closed: the Closed sub-list inside Hidden Accounts.
+ *   closed: the Closed group inside Hidden Accounts.
  */
 function groupSidebarAccounts(accountList) {
   const groups = { listed: [], hidden: [], closed: [] };
@@ -1000,8 +1001,24 @@ function groupSidebarAccounts(accountList) {
   return groups;
 }
 
-// Shown on hover over the Closed sub-list's heading.
-const CLOSED_SUBLIST_HINT =
+/**
+ * What the Hidden Accounts header shows. Its number counts the hidden
+ * accounts that are not closed: closed accounts are their own group inside
+ * the opened list, with their own count, so closing every hidden account
+ * brings the header to 0. The header still shows while a closed account is
+ * left, since it is the one click that reaches the Closed group.
+ *
+ * @param {{hidden: Array<object>, closed: Array<object>}} sidebarGroups From groupSidebarAccounts.
+ * @returns {{shown: boolean, hiddenCount: number, closedCount: number}}
+ */
+function hiddenGroupHeaderCount(sidebarGroups) {
+  const hiddenCount = sidebarGroups.hidden.length;
+  const closedCount = sidebarGroups.closed.length;
+  return { shown: hiddenCount + closedCount > 0, hiddenCount, closedCount };
+}
+
+// Shown on hover over the Closed group's heading.
+const CLOSED_GROUP_HINT =
   'Accounts of yours that are finished. Their transactions stay in the list and the reports. '
   + 'Right-click one to reopen it.';
 
@@ -1012,7 +1029,7 @@ const CLOSED_GROUP_LOCKED_REASON =
 /**
  * Why the Hidden Accounts header cannot be collapsed right now.
  * @param {string|null} selectedId - selectedAccountId
- * @param {Array<{account_id: string}>} closedAccounts - the Closed sub-list
+ * @param {Array<{account_id: string}>} closedAccounts - the Closed group
  * @returns {string}
  */
 function _hiddenGroupLockedReason(selectedId, closedAccounts) {
@@ -1022,7 +1039,7 @@ function _hiddenGroupLockedReason(selectedId, closedAccounts) {
 
 /**
  * One clickable row of the Hidden Accounts group, for a hidden account or
- * for one in its Closed sub-list. A click selects the account through the
+ * for one in the Closed group. A click selects the account through the
  * same selectAccount call a visible row makes. A hidden row's Unhide button
  * stops its click so unhiding never moves the selection. A closed row has
  * no button: reopening is confirmed on the Accounts page and is offered
@@ -1032,7 +1049,8 @@ function _hiddenGroupLockedReason(selectedId, closedAccounts) {
  * @returns {string} row markup
  */
 function _renderHiddenAccountRow(acc, formatSidebarCurrency) {
-  const displayName = _buildAccountDisplayName(acc);
+  // An account name is the user's own text, so it is written escaped.
+  const displayName = escapeHtml(_buildAccountDisplayName(acc));
   const accBalance = acc.current_balance || 0;
   const accBalanceStr = accBalance !== 0 ? formatSidebarCurrency(accBalance) : '';
   const accBalanceClass = accBalance < 0 ? 'sidebar-account-balance-negative' : 'sidebar-account-balance';
@@ -1049,7 +1067,7 @@ function _renderHiddenAccountRow(acc, formatSidebarCurrency) {
   }
   return `
           <div class="sidebar-hidden-account-item${selectedClass}"
-               data-account-id="${acc.account_id}"
+               data-account-id="${escapeHtml(acc.account_id)}"
                onclick="selectAccount('${acc.account_id}', true)"
                oncontextmenu="event.preventDefault(); _showAccountContextMenu(event, '${acc.account_id}', true)">
             <span class="sidebar-hidden-account-name" title="${displayName}">${displayName}</span>
@@ -1079,20 +1097,10 @@ function _showAccountContextMenu(event, accountId, isHidden) {
   } else if (isHidden) {
     items += `<div class="account-ctx-item" onclick="_unhideAccount('${accountId}')">👁 Unhide Account</div>`;
   } else {
-    // Rename
-    items += `<div class="account-ctx-item" onclick="_ctxRenameAccount('${accountId}')">✏ Rename Account</div>`;
-    // Clear custom name (only if custom name is set)
-    if (acc.custom_name) {
-      items += `<div class="account-ctx-item" onclick="_ctxClearCustomName('${accountId}')">↩ Reset to Default Name</div>`;
-    }
-    // Add Trending Transaction (investment accounts only)
-    if (acc.account_category === 'investment') {
-      items += '<div class="account-ctx-separator"></div>';
-      items += `<div class="account-ctx-item" onclick="_ctxAddTrendingTransaction('${accountId}')">📈 Add Trending Transaction</div>`;
-    }
+    items += _accountNameMenuItemsHtml(acc);
+    items += _accountTrendingMenuItemHtml(acc);
     items += '<div class="account-ctx-separator"></div>';
-    // Hide
-    items += `<div class="account-ctx-item account-ctx-item-warn" onclick="_hideAccount('${accountId}')">🙈 Hide Account</div>`;
+    items += _hideAccountMenuItemHtml(acc);
   }
 
   menu.innerHTML = items;
@@ -1116,19 +1124,67 @@ function _showAccountContextMenu(event, accountId, isHidden) {
 }
 
 /**
- * The right-click menu of a row in the Closed sub-list. Reopen leads to the
+ * Rename, and Reset to Default Name when a custom name is set.
+ * @param {{account_id: string, custom_name?: string}} acc
+ * @returns {string} menu item markup
+ */
+function _accountNameMenuItemsHtml(acc) {
+  let items = `<div class="account-ctx-item" onclick="_ctxRenameAccount('${acc.account_id}')">✏ Rename Account</div>`;
+  if (acc.custom_name) {
+    items += `<div class="account-ctx-item" onclick="_ctxClearCustomName('${acc.account_id}')">↩ Reset to Default Name</div>`;
+  }
+  return items;
+}
+
+/**
+ * Add Trending Transaction, for an investment account only, after a
+ * separator. The API refuses it on a closed account, so there it is shown
+ * disabled with the reason rather than left off.
+ * @param {{account_id: string, account_category?: string, is_closed?: boolean}} acc
+ * @returns {string} menu item markup, or '' for any other account
+ */
+function _accountTrendingMenuItemHtml(acc) {
+  if (acc.account_category !== 'investment') return '';
+  const label = '📈 Add Trending Transaction';
+  const item = acc.is_closed
+    ? `<div class="account-ctx-item account-ctx-item-disabled" aria-disabled="true" title="${escapeHtml(CLOSED_ACCOUNT_EDIT_REASON)}">${label}</div>`
+    : `<div class="account-ctx-item" onclick="_ctxAddTrendingTransaction('${acc.account_id}')">${label}</div>`;
+  return `<div class="account-ctx-separator"></div>${item}`;
+}
+
+/**
+ * Hide Account. A closed account can be hidden too; it stays under Closed
+ * until it is reopened.
+ * @param {{account_id: string, is_closed?: boolean}} acc
+ * @returns {string} menu item markup
+ */
+function _hideAccountMenuItemHtml(acc) {
+  const title = acc.is_closed ? ' title="It stays under Closed until it is reopened"' : '';
+  return `<div class="account-ctx-item account-ctx-item-warn" onclick="_hideAccount('${acc.account_id}')"${title}>🙈 Hide Account</div>`;
+}
+
+/**
+ * The right-click menu of a row in the Closed group. Reopen leads to the
  * Accounts page, where the dialog lists what reopening leaves before it is
- * sent. Unhide is offered for an account that is hidden as well, since the
- * hidden flag decides where a reopened account goes.
- * @param {{account_id: string, is_hidden?: boolean}} acc - a closed account
+ * sent. Renaming and hiding are not frozen by a close, so they are offered
+ * as on any account; Add Trending Transaction is shown disabled. Unhide
+ * replaces Hide for an account that is hidden as well, since the hidden
+ * flag decides where a reopened account goes.
+ * @param {{account_id: string, custom_name?: string, account_category?: string,
+ *   is_hidden?: boolean, is_closed?: boolean}} acc - a closed account
  * @returns {string} menu item markup
  */
 function _closedAccountMenuItemsHtml(acc) {
   const reopenHref = closeDialogHref(CLOSE_DIALOG_LINK_ACCOUNT, acc.account_id);
   let items = `<a class="account-ctx-item" href="${escapeHtml(reopenHref)}" title="Opens the Accounts page, which shows what reopening changes before you confirm">↺ Reopen Account…</a>`;
+  items += '<div class="account-ctx-separator"></div>';
+  items += _accountNameMenuItemsHtml(acc);
+  items += _accountTrendingMenuItemHtml(acc);
+  items += '<div class="account-ctx-separator"></div>';
   if (acc.is_hidden) {
-    items += '<div class="account-ctx-separator"></div>';
     items += `<div class="account-ctx-item" onclick="_unhideAccount('${acc.account_id}')" title="It stays under Closed until it is reopened">👁 Unhide Account</div>`;
+  } else {
+    items += _hideAccountMenuItemHtml(acc);
   }
   return items;
 }

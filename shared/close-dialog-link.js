@@ -3,9 +3,14 @@
 // Closing and reopening are confirmed in one dialog, on the
 // Accounts page. Other pages send the user there with a link built
 // here, and the Accounts page reads it back with the parser here,
-// so the two cannot drift. No DOM access, so node tests can load
-// this file.
+// so the two cannot drift. The sentence every page shows on a
+// control a closed account refuses is here too, for the same
+// reason. No DOM access, so node tests can load this file.
 // ============================================================
+
+// Shown on each control the API refuses while an account is closed: an
+// amount, a date, adding or deleting a row, and what rebuilds its rows.
+const CLOSED_ACCOUNT_EDIT_REASON = 'This account is closed. Reopen it to change amounts, dates or rows.';
 
 const CLOSE_DIALOG_LINK_ACCOUNT = 'account';
 const CLOSE_DIALOG_LINK_BANK = 'bank';

@@ -282,9 +282,8 @@ function getRowEditAffordances(txn, txnType) {
 // row's amount or date, or to delete a row, on a closed account, and on a
 // live row whose transfer partner sits on one. Labels stay editable. The
 // row's controls are grayed from the account's `is_closed` and the row's
-// own account ids; nothing here is asked of the server.
-
-const CLOSED_ACCOUNT_EDIT_REASON = 'This account is closed. Reopen it to change amounts, dates or rows.';
+// own account ids; nothing here is asked of the server. The reason they
+// show, CLOSED_ACCOUNT_EDIT_REASON, is in shared/close-dialog-link.js.
 
 /**
  * The reason shown on a live row whose transfer partner is on a closed account.

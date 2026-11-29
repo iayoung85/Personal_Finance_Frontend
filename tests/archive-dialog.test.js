@@ -98,14 +98,14 @@ test('a connected account keeps syncing, says the fee continues, and says new ro
 
 test('the transfers section lists each account that loses links, with its count and the catch-all label', () => {
   const model = buildArchiveDialogModel(accountPreview(), ARCHIVE_SCOPE_ACCOUNT);
-  assert.equal(model.transfers.heading, 'Transfers to unlink');
-  assert.equal(model.transfers.lead,
+  assert.equal(model.ticks.heading, 'Transfers to unlink');
+  assert.equal(model.ticks.lead,
     '40 transfers between this account and your own accounts will be unlinked. Tick each account to agree to its unlinks.');
-  assert.deepEqual(plain(model.transfers.accounts), [
-    { accountId: 'acc_chk', name: 'Chase Checking', countText: '38 transfers' },
-    { accountId: 'acc_sav', name: 'Ally Savings', countText: '2 transfers' },
+  assert.deepEqual(plain(model.ticks.accounts), [
+    { accountId: 'acc_chk', name: 'Chase Checking', detail: '38 transfers' },
+    { accountId: 'acc_sav', name: 'Ally Savings', detail: '2 transfers' },
   ]);
-  const notes = model.transfers.notes.join(' ');
+  const notes = model.ticks.notes.join(' ');
   assert.match(notes, /move to Other: Other/);
   assert.match(notes, /count under Other: Other in the reports and the Budget until you give each one a category/);
   assert.match(notes, /sidebar badge/);
@@ -131,7 +131,7 @@ test('Archive stays disabled until every listed account is ticked', () => {
 
 test('with nothing to unlink there are no ticks and Archive is enabled', () => {
   const model = buildArchiveDialogModel(accountPreview({ unlinked_transfers: [] }), ARCHIVE_SCOPE_ACCOUNT);
-  assert.equal(model.transfers, null);
+  assert.equal(model.ticks, null);
   assert.deepEqual(plain(archiveConfirmState(model, [])), { enabled: true, reason: '' });
 });
 
@@ -233,20 +233,21 @@ test('archiving a bank puts its totals on top and groups the same lines by accou
   assert.match(sectionLines(model, 'rows')[0], /^300 transactions, dated Mar 1, 2023 to Nov 20, 2026, leave/);
   assert.match(sectionLines(model, 'net-worth')[0], /^Its accounts' balance of \$1,500\.00 leaves your net worth today/);
   assert.match(sectionLines(model, 'new-rows')[0], /sync into its accounts/);
-  assert.equal(model.transfers.lead,
+  assert.equal(model.ticks.lead,
     "5 transfers between this bank's accounts and your other accounts will be unlinked. Tick each account to agree to its unlinks.");
   assert.deepEqual(plain(model.groups), [
     {
       name: 'Partner Checking',
       lines: ['200 transactions, dated Mar 1, 2023 to Nov 20, 2026', 'Balance $1,000.00', 'Unlinks 5 transfers with My Checking'],
+      tags: [],
     },
-    { name: 'Partner Card', lines: ['No transactions', 'Balance $500.00'] },
+    { name: 'Partner Card', lines: ['No transactions', 'Balance $500.00'], tags: [] },
   ]);
 });
 
 test('a bank still takes one tick per account of yours that loses links', () => {
   const model = buildArchiveDialogModel(bankPreview(), ARCHIVE_SCOPE_BANK);
-  assert.equal(model.transfers.accounts.length, 1);
+  assert.equal(model.ticks.accounts.length, 1);
   assert.equal(archiveConfirmState(model, []).enabled, false);
   assert.equal(archiveConfirmState(model, []).reason, 'Tick My Checking under Transfers to unlink to agree.');
   assert.equal(archiveConfirmState(model, ['acc_mine']).enabled, true);
@@ -304,9 +305,9 @@ test('an unarchive that cuts transfers with accounts that stay archived asks for
     unarchivePreview({ unlinked_transfers: [{ account_id: 'acc_w', account_name: 'Wealthfront Cash', count: 1 }] }),
     ARCHIVE_SCOPE_ACCOUNT,
   );
-  assert.equal(model.transfers.lead,
+  assert.equal(model.ticks.lead,
     '1 transfer between this account and accounts that stay archived will be unlinked. Tick each account to agree to its unlinks.');
-  assert.match(model.transfers.notes.join(' '), /not linked again later/);
+  assert.match(model.ticks.notes.join(' '), /not linked again later/);
   assert.equal(archiveConfirmState(model, []).enabled, false);
   assert.equal(archiveConfirmState(model, ['acc_w']).enabled, true);
 });
@@ -337,7 +338,7 @@ test('unarchiving a bank counts its accounts and groups what each brings back', 
   assert.deepEqual(plain(model.groups[0].lines), [
     '200 transactions, dated Mar 1, 2023 to Nov 20, 2026', '4 arrive unreviewed', '2 sit on Other: Other', 'Balance $1,000.00',
   ]);
-  assert.equal(model.transfers, null);
+  assert.equal(model.ticks, null);
 });
 
 test('an action with no wording is refused rather than drawn wrong', () => {
@@ -443,7 +444,7 @@ test('closing an account says what freezing means, where it shows and that a man
     + 'Its balance history is frozen: until you reopen it, no transaction can be added to it or deleted from it, '
     + 'and no amount or date on it can change.');
   assert.equal(model.refusal, null);
-  assert.equal(model.transfers, null);
+  assert.equal(model.ticks, null);
   assert.deepEqual(plain(model.sections.map(section => section.key)), ['kept', 'where', 'connection']);
   assert.deepEqual(plain(sectionLines(model, 'where')), [
     'On the Transactions page it moves to Closed, inside Hidden Accounts. A click there still lists its transactions.',
@@ -608,7 +609,7 @@ test('closing a bank says it disconnects Plaid, groups each account, and names t
     'The disconnect cannot be undone. Its accounts become manual accounts, and the bank can be connected again later.',
   ]);
   assert.deepEqual(plain(sectionLines(model, 'already-closed')), ['Old Card is closed already and is left as it is.']);
-  assert.deepEqual(plain(model.groups), [{ name: 'Chase Checking', lines: ['Balance $0.00', 'Ready to close'] }]);
+  assert.deepEqual(plain(model.groups), [{ name: 'Chase Checking', lines: ['Balance $0.00', 'Ready to close'], tags: [] }]);
 });
 
 test('a blocked bank names each account that is not finished with its own reason', () => {
@@ -657,6 +658,102 @@ test('a bank still reconnecting cannot be closed, and the sentence says so witho
   ]);
 });
 
+// ── Close Bank with an archived account under it ────────────
+
+function partnerSection(extra = {}) {
+  return closeSection({
+    account_id: 'acc_partner', account_name: 'Partner Checking', bank_name: 'Chase',
+    plaid_connected: true, connection_status: 'linked', is_archived: true, last_transaction_date: '2026-11-03',
+    ...extra,
+  });
+}
+
+function bankWithArchived(sections, extra = {}) {
+  return bankClosePreview({
+    allowed: true, refusal: null, blocking_rows: [], blocking_bills: [], already_closed: [], balance: '0.00',
+    accounts: sections, ...extra,
+  });
+}
+
+const readyChecking = () => closeSection({
+  account_id: 'acc_chk', account_name: 'Chase Checking', bank_name: 'Chase', plaid_connected: true, connection_status: 'linked',
+});
+
+test('an archived account that blocks Close Bank is marked archived and shows the API sentence as it comes', () => {
+  const apiSentence = 'Archived account Partner Checking has a balance of $12.34, and its last transaction was on 2026-11-03. '
+    + 'Delete it, or close your own accounts with "Close accounts…", which leaves the bank connected.';
+  const blockedPartner = partnerSection({ allowed: false, blockers: ['balance'], balance: '12.34', sentence: apiSentence });
+  const preview = bankWithArchived([readyChecking(), blockedPartner], {
+    allowed: false,
+    refusal: { error: 'Chase cannot be closed yet: Partner Checking is not finished.', reason: 'close_blocked', bank_name: 'Chase', accounts: [blockedPartner] },
+  });
+  const model = buildArchiveDialogModel(preview, ARCHIVE_SCOPE_BANK);
+  assert.deepEqual(plain(model.refusal.accounts), [{ name: 'Partner Checking', sentence: apiSentence }]);
+  assert.deepEqual(plain(model.groups.map(group => group.tags)), [[], ['Archived']]);
+  assert.equal(model.groups[1].lines[1], apiSentence);
+  assert.equal(model.ticks, null);
+  assert.equal(archiveConfirmState(model, new Set()).enabled, false);
+});
+
+test('when the bank can be closed, each archived account closed with it needs its own tick', () => {
+  const model = buildArchiveDialogModel(bankWithArchived([readyChecking(), partnerSection()]), ARCHIVE_SCOPE_BANK);
+  assert.equal(model.refusal, null);
+  assert.equal(model.ticks.heading, 'Archived accounts to close');
+  assert.deepEqual(plain(model.ticks.accounts), [{ accountId: 'acc_partner', name: 'Partner Checking', detail: 'Balance $0.00' }]);
+  assert.match(model.ticks.lead, /^Partner Checking is archived, and closing the bank closes it too\./);
+  assert.deepEqual(plain(model.groups.map(group => group.tags)), [[], ['Archived']]);
+
+  assert.deepEqual(plain(archiveConfirmState(model, new Set())), {
+    enabled: false, reason: 'Tick Partner Checking under Archived accounts to close to agree.',
+  });
+  assert.deepEqual(plain(archiveConfirmState(model, new Set(['acc_chk']))), {
+    enabled: false, reason: 'Tick Partner Checking under Archived accounts to close to agree.',
+  });
+  assert.deepEqual(plain(archiveConfirmState(model, new Set(['acc_partner']))), { enabled: true, reason: '' });
+});
+
+test('with two archived accounts, Close is enabled only once both are ticked', () => {
+  const model = buildArchiveDialogModel(bankWithArchived([
+    readyChecking(),
+    partnerSection(),
+    partnerSection({ account_id: 'acc_partner_sav', account_name: 'Partner Savings' }),
+  ]), ARCHIVE_SCOPE_BANK);
+  assert.deepEqual(plain(model.ticks.accounts.map(entry => entry.accountId)), ['acc_partner', 'acc_partner_sav']);
+  assert.match(model.ticks.lead, /^2 accounts under this bank are archived, and closing the bank closes them too\./);
+  assert.equal(archiveConfirmState(model, []).reason, 'Tick each account under Archived accounts to close to agree.');
+  assert.equal(archiveConfirmState(model, ['acc_partner']).reason, 'Tick Partner Savings under Archived accounts to close to agree.');
+  assert.equal(archiveConfirmState(model, ['acc_partner', 'acc_partner_sav']).enabled, true);
+});
+
+test('a section with no is_archived field reads as not archived', () => {
+  const plainSection = readyChecking();
+  delete plainSection.is_archived;
+  const model = buildArchiveDialogModel(bankWithArchived([plainSection]), ARCHIVE_SCOPE_BANK);
+  assert.equal(model.ticks, null);
+  assert.deepEqual(plain(model.groups[0].tags), []);
+  assert.deepEqual(plain(archiveConfirmState(model, [])), { enabled: true, reason: '' });
+});
+
+test('when Plaid could not be asked, Close can be pressed again only with every archived account ticked', () => {
+  const drawn = bankWithArchived([readyChecking(), partnerSection()]);
+  const next = archivePreviewWithRefusal(drawn, {
+    error: "Could not check Chase Checking's holdings with Plaid. Try again.", reason: 'holdings_check_failed',
+  });
+  const model = buildArchiveDialogModel(next, ARCHIVE_SCOPE_BANK);
+  assert.equal(model.refusal.retryable, true);
+  assert.equal(archiveConfirmState(model, []).enabled, false);
+  assert.equal(archiveConfirmState(model, ['acc_partner']).enabled, true);
+});
+
+test('a single account refusal keeps the archived fields of its section', () => {
+  const next = archivePreviewWithRefusal(closePreview(), {
+    ...blockedSection({ is_archived: true, last_transaction_date: '2026-11-03' }),
+    error: 'Archived account AAA Groceries has a balance of $12.34.', reason: 'close_blocked',
+  });
+  assert.equal(next.is_archived, true);
+  assert.equal(next.last_transaction_date, '2026-11-03');
+});
+
 test('several accounts picked by hand: the bank preview shape without the bank fields', () => {
   const setPreview = {
     action: 'close',
@@ -680,8 +777,8 @@ test('several accounts picked by hand: the bank preview shape without the bank f
     'A new transaction from the bank reopens its account by itself and arrives unreviewed. A change to a transaction already there does not.',
   ]);
   assert.deepEqual(plain(model.groups), [
-    { name: 'Old Card', lines: ['Balance $0.00', 'Ready to close', 'Hidden as well; closing does not change that'] },
-    { name: 'Old Savings', lines: ['Balance $0.00', 'Ready to close'] },
+    { name: 'Old Card', lines: ['Balance $0.00', 'Ready to close', 'Hidden as well; closing does not change that'], tags: [] },
+    { name: 'Old Savings', lines: ['Balance $0.00', 'Ready to close'], tags: [] },
   ]);
   assert.equal(
     archiveSuccessMessage(model, { action: 'close', accounts_closed: [{ account_id: 'acc_a' }, { account_id: 'acc_b' }], already_closed: [] }),

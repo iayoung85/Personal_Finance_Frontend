@@ -508,11 +508,12 @@ function renderTransactionTable() {
   
   // A link to one transaction searches for its id. That row is listed even
   // past the forecast horizon, and whatever the pending and hidden switches
-  // say, or the link would open an empty list.
+  // and Hide transfers say, or the link would open an empty list.
   const searchedTxnId = searchedTransactionId(searchTokens);
   const viewSwitches = {
     showPending: showPendingEnabled,
     showHidden: showHiddenEnabled,
+    hideTransfers: Boolean(hideTransfers),
     unreviewedOnly: unreviewedOnlyEnabled,
   };
 
@@ -525,19 +526,11 @@ function renderTransactionTable() {
       return false;
     }
 
-    // Pending rows are left out unless Show pending is on, and hidden rows
-    // unless Show hidden is on. Pending rows that pass are drawn as their own
-    // block below.
+    // Pending rows are left out unless Show pending is on, hidden rows
+    // unless Show hidden is on, and transfers while Hide transfers is on.
+    // Pending rows that pass are drawn as their own block below.
     if (viewSwitchKeepsRowOut(txn, viewSwitches, isSearchedTransaction(txn, searchedTxnId))) {
       return false;
-    }
-
-    // Hide transfers if requested based only on user-assigned transfer
-    // category notation: [AccountName]
-    if (hideTransfers && !unreviewedOnlyEnabled) {
-      if (isTransferCategory(txn.user_category)) {
-        return false;
-      }
     }
 
 

@@ -1097,7 +1097,7 @@ details[open] > .collapsible-trigger::before {
   color: var(--text-primary);
 }
 
-.archive-transfers {
+.archive-ticks {
   padding: 10px 12px;
   background: var(--color-warning-bg);
   border: 1px solid var(--color-warning-border);
@@ -1135,7 +1135,7 @@ details[open] > .collapsible-trigger::before {
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
-.archive-tick-count {
+.archive-tick-detail {
   flex: none;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
