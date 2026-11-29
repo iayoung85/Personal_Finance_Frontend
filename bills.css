@@ -274,7 +274,8 @@
   border-left: 3px solid var(--accent-orange);
 }
 .outlook-date {
-  min-width: 70px;
+  /* Fits a date with its year, so the descriptions line up. */
+  min-width: 118px;
   font-weight: 500;
   color: var(--text-secondary);
   flex-shrink: 0;

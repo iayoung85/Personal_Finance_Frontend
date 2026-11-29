@@ -7,11 +7,11 @@ const vm = require('node:vm');
 const box = { module: { exports: {} } };
 vm.runInNewContext(
   `${fs.readFileSync(path.join(__dirname, '..', 'bills/bill-status.js'), 'utf8')}\n`
-    + 'module.exports = { billActivationMarker, billModalToggleState, isBillAccountRefusal, billSkippedDateNote };',
+    + 'module.exports = { billActivationMarker, billModalToggleState, isBillAccountRefusal, billSkippedDateNote, billFrequencyText, billShortDate };',
   box,
   { filename: 'bill-status.js' },
 );
-const { billActivationMarker, billModalToggleState, isBillAccountRefusal, billSkippedDateNote } = box.module.exports;
+const { billActivationMarker, billModalToggleState, isBillAccountRefusal, billSkippedDateNote, billFrequencyText, billShortDate } = box.module.exports;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const problem = {
@@ -111,4 +111,20 @@ test('a skipped date still ahead this month is noted; a past or absent one is no
   assert.equal(billSkippedDateNote(bill, '2027-01-30'), '');
   assert.equal(billSkippedDateNote({ skipped_date_this_month: null }, '2027-01-04'), '');
   assert.equal(billSkippedDateNote({}, '2027-01-04'), '');
+});
+
+test('the frequency column names a two-week bill, and the third it skips', () => {
+  const biweekly = { frequency: 'weekly', interval: 2 };
+  assert.equal(billFrequencyText({ ...biweekly, skip_third_in_month: true }, 'Weekly'), 'Biweekly (skips 3rd)');
+  assert.equal(billFrequencyText({ ...biweekly, skip_third_in_month: false }, 'Weekly'), 'Biweekly');
+  assert.equal(billFrequencyText(biweekly, 'Weekly'), 'Biweekly');
+  assert.equal(billFrequencyText({ frequency: 'weekly', interval: 1 }, 'Weekly'), 'Weekly');
+  assert.equal(billFrequencyText({ frequency: 'weekly', interval: 6 }, 'Weekly'), 'Weekly (every 6)');
+  assert.equal(billFrequencyText({ frequency: 'monthly', interval: 2 }, 'Monthly'), 'Monthly (every 2)');
+});
+
+test('an important bill\'s date carries its year unless it is this year', () => {
+  assert.equal(billShortDate('2026-12-07', '2026-11-29'), 'Mon Dec 7');
+  assert.equal(billShortDate('2027-01-11', '2026-11-29'), 'Mon Jan 11, 2027');
+  assert.equal(billShortDate('2036-11-29', '2026-11-29'), 'Sat Nov 29, 2036');
 });

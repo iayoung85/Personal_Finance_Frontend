@@ -188,14 +188,6 @@ function _toMonthlyAmount(amount, frequency, interval) {
   return (amount * multiplier) / effectiveInterval;
 }
 
-function _formatShortDate(isoDate) {
-  const parts = isoDate.split('-');
-  const dateObj = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${dayNames[dateObj.getDay()]} ${monthNames[dateObj.getMonth()]} ${dateObj.getDate()}`;
-}
-
 function renderDashboard() {
   const container = document.getElementById('bills-dashboard');
   if (!container) return;
@@ -299,7 +291,7 @@ function _renderImportantBillsOutlook(activeBills) {
       : '';
 
     return `<div class="outlook-item${urgentClass}">
-      <span class="outlook-date">${_formatShortDate(item.date)}</span>
+      <span class="outlook-date">${billShortDate(item.date, todayISO())}</span>
       <span class="outlook-desc">${escapeHtml(item.description)}</span>
       ${variableTag}
       <span class="outlook-amount" style="${amountColor}">${amountPrefix}${formatCurrency(item.amount)}</span>
@@ -497,8 +489,7 @@ function _renderBillRow(bill) {
       : '<span class="dir-badge in">IN</span>';
   const amountClass = isOut ? 'amount-out' : 'amount-in';
   const amountDisplay = (isOut ? '−' : '+') + formatCurrency(bill.amount);
-  const freqLabel = FREQUENCY_LABELS[bill.frequency] || bill.frequency;
-  const intervalNote = bill.interval > 1 ? ` (every ${bill.interval})` : '';
+  const frequencyText = billFrequencyText(bill, FREQUENCY_LABELS[bill.frequency] || bill.frequency);
   const variableNote = bill.amount_is_approximate ? ' <span title="Amount is approximate (range match)" style="color:#e67e22;font-weight:600;">~</span>' : '';
   const autoPayNote = bill.auto_pay ? ' <span title="Auto-pay enabled" class="auto-pay-badge">AUTO</span>' : '';
   const accountName = escapeHtml(bill.account_name || bill.account_id);
@@ -534,7 +525,7 @@ function _renderBillRow(bill) {
     <td>${dirBadge}</td>
     <td>${escapeHtml(bill.description)}${variableNote}${autoPayNote}${activationBadge}</td>
     <td class="${amountClass}">${amountDisplay}</td>
-    <td>${freqLabel}${intervalNote}</td>
+    <td>${frequencyText}</td>
     <td style="font-size:12px;">${accountName}</td>
     <td style="font-size:12px;">${bankName}</td>
     <td style="font-size:12px;">${category}${categoryProblemMarker}</td>

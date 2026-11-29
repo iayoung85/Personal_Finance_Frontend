@@ -1,7 +1,8 @@
 // ============================================================
 // bills/bill-status.js — What a bill's row says about its state
 // Why a bill cannot be switched on (the API's `activation_problem`),
-// and the date it skips this month (`skipped_date_this_month`).
+// the date it skips this month (`skipped_date_this_month`), and how
+// the page words its frequency and its next date.
 // No DOM access, so node tests can load this file.
 // ============================================================
 
@@ -64,6 +65,7 @@ function billModalToggleState(bill) {
   return { label, disabled: false, reason: '' };
 }
 
+const BILL_STATUS_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const BILL_STATUS_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
@@ -80,4 +82,30 @@ function billSkippedDateNote(bill, todayStr) {
   if (!skippedDate || skippedDate < todayStr) return '';
   const [, month, day] = skippedDate.split('-').map(Number);
   return `Skips ${BILL_STATUS_MONTH_NAMES[month - 1]} ${day}`;
+}
+
+/**
+ * The frequency column's text.
+ * @param {{frequency: string, interval: number, skip_third_in_month?: boolean}} bill
+ * @param {string} frequencyLabel - the page's word for the bill's frequency
+ * @returns {string} e.g. 'Monthly', 'Biweekly (skips 3rd)', 'Weekly (every 6)'
+ */
+function billFrequencyText(bill, frequencyLabel) {
+  if (bill.frequency === 'weekly' && bill.interval === 2) {
+    return bill.skip_third_in_month ? 'Biweekly (skips 3rd)' : 'Biweekly';
+  }
+  return bill.interval > 1 ? `${frequencyLabel} (every ${bill.interval})` : frequencyLabel;
+}
+
+/**
+ * A date with its weekday, and its year when that is not this year.
+ * @param {string} isoDate - YYYY-MM-DD
+ * @param {string} todayStr - YYYY-MM-DD
+ * @returns {string} e.g. 'Mon Dec 7', 'Sat Nov 29, 2036'
+ */
+function billShortDate(isoDate, todayStr) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const weekday = BILL_STATUS_DAY_NAMES[new Date(year, month - 1, day).getDay()];
+  const yearText = isoDate.slice(0, 4) === todayStr.slice(0, 4) ? '' : `, ${year}`;
+  return `${weekday} ${BILL_STATUS_MONTH_NAMES[month - 1]} ${day}${yearText}`;
 }

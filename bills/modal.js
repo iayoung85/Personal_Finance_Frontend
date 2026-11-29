@@ -1481,12 +1481,12 @@ function _billModalReadFormData() {
     startDate = startDateInput ? getDateInputValue(startDateInput) : _bmTodayStr();
   }
 
-  const interval = _bmReadInterval();
+  let interval = _bmReadInterval();
   const skipThirdCheckbox = document.getElementById('bill-skip-third');
 
-  const endType = document.getElementById('bill-end-type').value;
-  const endDate = endType === 'on_date' ? getDateInputValue('bill-end-date') : null;
-  const maxOccurrences = endType === 'after_occurrences'
+  let endType = document.getElementById('bill-end-type').value;
+  let endDate = endType === 'on_date' ? getDateInputValue('bill-end-date') : null;
+  let maxOccurrences = endType === 'after_occurrences'
     ? parseInt(document.getElementById('bill-max-occurrences').value, 10) || null
     : null;
 
