@@ -140,6 +140,25 @@ function forecastHorizonRuling(txn, txnType, todayDateStr, forecastEndDateStr, i
   };
 }
 
+/**
+ * Whether the Show pending or Show hidden switch keeps a row out of the
+ * list. A row the search names by its whole id is never kept out: a link to
+ * one transaction has to show it, even a bank hold with Show pending off or
+ * a hidden row with Show hidden off. The unreviewed queue ignores both
+ * switches, since it lists every row the sidebar badges count.
+ *
+ * @param {{pending?: boolean, is_hidden?: boolean}} txn
+ * @param {{showPending: boolean, showHidden: boolean, unreviewedOnly: boolean}} switches
+ * @param {boolean} isSearchedRow - From isSearchedTransaction.
+ * @returns {boolean}
+ */
+function viewSwitchKeepsRowOut(txn, switches, isSearchedRow) {
+  if (isSearchedRow || switches.unreviewedOnly) return false;
+  if (txn.pending && !switches.showPending) return true;
+  if (txn.is_hidden && !switches.showHidden) return true;
+  return false;
+}
+
 function _refreshDateFilterWindowForForecastHorizon() {
   const activeFilter = _activeDateFilterName();
 

@@ -79,11 +79,34 @@ function _archiveDateSpanText(rows, formatDate) {
   return `dated ${first} to ${formatDate(rows.last_date)}`;
 }
 
+/**
+ * What a net worth sentence calls the balance, by scope.
+ * @param {string} scope
+ * @returns {{subject: string, pronoun: string}}
+ */
+function _archiveBalanceSubject(scope) {
+  if (scope === ARCHIVE_SCOPE_BANK) return { subject: "Its accounts' balance", pronoun: 'them' };
+  if (scope === ARCHIVE_SCOPE_SET) return { subject: 'Their balance', pronoun: 'them' };
+  return { subject: 'Its balance', pronoun: 'it' };
+}
+
+/**
+ * Whether what an archive preview describes is connected to Plaid. A
+ * several-accounts preview says so per account, not on top.
+ * @param {string} scope
+ * @param {object} preview
+ * @returns {boolean}
+ */
+function _archivePreviewIsConnected(scope, preview) {
+  if (scope !== ARCHIVE_SCOPE_SET) return Boolean(preview.plaid_connected);
+  return (preview.accounts || []).some(section => section.plaid_connected);
+}
+
 // ── Wording, by action ───────────────────────────────────────
 
 const ARCHIVE_DIALOG_WORDING = {
   archive: {
-    title: { account: 'Archive Account', bank: 'Archive Bank' },
+    title: { account: 'Archive Account', bank: 'Archive Bank', accounts: 'Archive Accounts' },
     confirmLabel: 'Archive',
     busyLabel: 'Archiving…',
     confirmKind: 'warn',
@@ -91,6 +114,15 @@ const ARCHIVE_DIALOG_WORDING = {
     meaning(scope, preview) {
       // The first sentence states what the user is declaring by confirming,
       // so the rest of the dialog reads as its consequences.
+      if (scope === ARCHIVE_SCOPE_SET) {
+        const setDeclaration = 'By archiving these accounts, you are saying that they and their transactions '
+          + 'are not part of your books.';
+        if (!_archivePreviewIsConnected(scope, preview)) {
+          return `${setDeclaration} Their data is kept, out of sight.`;
+        }
+        return `${setDeclaration} A connected account among them stays connected and keeps syncing out of sight, `
+          + "so its bank's monthly Plaid fee continues. To stop the sync and the fee, disconnect its bank.";
+      }
       const subject = scope === ARCHIVE_SCOPE_BANK ? 'this bank' : 'this account';
       const declaration = `By archiving ${subject}, you are saying that it and its transactions `
         + 'are not part of your books.';
@@ -120,8 +152,7 @@ const ARCHIVE_DIALOG_WORDING = {
     },
 
     netWorth(scope, balance) {
-      const subject = scope === ARCHIVE_SCOPE_BANK ? "Its accounts' balance" : 'Its balance';
-      const pronoun = scope === ARCHIVE_SCOPE_BANK ? 'them' : 'it';
+      const { subject, pronoun } = _archiveBalanceSubject(scope);
       if (_archiveIsZeroAmount(balance)) {
         return `${subject} is $0.00, so net worth today does not change. The balance report leaves ${pronoun} `
           + 'out of past periods too.';
@@ -131,9 +162,12 @@ const ARCHIVE_DIALOG_WORDING = {
     },
 
     transfersLead(scope, total) {
-      const between = scope === ARCHIVE_SCOPE_BANK
-        ? "this bank's accounts and your other accounts"
-        : 'this account and your own accounts';
+      const betweenByScope = {
+        bank: "this bank's accounts and your other accounts",
+        accounts: 'these accounts and your other accounts',
+        account: 'this account and your own accounts'
+      };
+      const between = betweenByScope[scope] || betweenByScope.account;
       return `${archiveCountText(total, 'transfer')} between ${between} will be unlinked. `
         + 'Tick each account to agree to its unlinks.';
     },
@@ -141,6 +175,10 @@ const ARCHIVE_DIALOG_WORDING = {
     transfersRelink: 'Unarchiving does not link them again. To pair them again, link each one by hand.',
 
     newRows(scope) {
+      if (scope === ARCHIVE_SCOPE_SET) {
+        return 'New transactions that sync into a connected account among them wait unreviewed and out of sight, '
+          + 'in case you unarchive it.';
+      }
       if (scope === ARCHIVE_SCOPE_BANK) {
         return 'New transactions that sync into its accounts wait unreviewed and out of sight, '
           + 'in case you unarchive the bank.';
@@ -152,12 +190,17 @@ const ARCHIVE_DIALOG_WORDING = {
   },
 
   unarchive: {
-    title: { account: 'Unarchive Account', bank: 'Unarchive Bank' },
+    title: { account: 'Unarchive Account', bank: 'Unarchive Bank', accounts: 'Unarchive Accounts' },
     confirmLabel: 'Unarchive',
     busyLabel: 'Unarchiving…',
     confirmKind: 'primary',
 
     meaning(scope, preview) {
+      if (scope === ARCHIVE_SCOPE_SET) {
+        const accountCount = Array.isArray(preview.accounts) ? preview.accounts.length : 0;
+        return `${accountCount === 1 ? 'This account comes' : `These ${archiveCountText(accountCount, 'account')} come`} `
+          + 'back into your books: the transactions list, the reports, the Budget, spending alerts and net worth.';
+      }
       if (scope === ARCHIVE_SCOPE_BANK) {
         const accountCount = Array.isArray(preview.accounts) ? preview.accounts.length : 0;
         return `This bank and its ${archiveCountText(accountCount, 'account')} come back into your books: `
@@ -189,8 +232,7 @@ const ARCHIVE_DIALOG_WORDING = {
     },
 
     netWorth(scope, balance) {
-      const subject = scope === ARCHIVE_SCOPE_BANK ? "Its accounts' balance" : 'Its balance';
-      const pronoun = scope === ARCHIVE_SCOPE_BANK ? 'them' : 'it';
+      const { subject, pronoun } = _archiveBalanceSubject(scope);
       if (_archiveIsZeroAmount(balance)) {
         return `${subject} is $0.00, so net worth today does not change. The balance report counts ${pronoun} `
           + 'in past periods again.';
@@ -200,9 +242,12 @@ const ARCHIVE_DIALOG_WORDING = {
     },
 
     transfersLead(scope, total) {
-      const between = scope === ARCHIVE_SCOPE_BANK
-        ? "this bank's accounts and accounts that stay archived"
-        : 'this account and accounts that stay archived';
+      const betweenByScope = {
+        bank: "this bank's accounts and accounts that stay archived",
+        accounts: 'these accounts and accounts that stay archived',
+        account: 'this account and accounts that stay archived'
+      };
+      const between = betweenByScope[scope] || betweenByScope.account;
       return `${archiveCountText(total, 'transfer')} between ${between} will be unlinked. `
         + 'Tick each account to agree to its unlinks.';
     },
@@ -379,12 +424,15 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
     return _buildCloseDialogModel(preview, scope, wording, formatDate, options);
   }
   const isBank = scope === ARCHIVE_SCOPE_BANK;
+  const isSet = scope === ARCHIVE_SCOPE_SET;
   const catchAllLabel = preview.catch_all_label || '';
+  const accountSections = Array.isArray(preview.accounts) ? preview.accounts : [];
 
-  const subjectName = isBank
-    ? (preview.bank_name || 'This bank')
-    : (preview.account_name || 'This account');
-  const subtitle = !isBank && preview.bank_name && preview.bank_name !== subjectName
+  let subjectName;
+  if (isBank) subjectName = preview.bank_name || 'This bank';
+  else if (isSet) subjectName = archiveCountText(accountSections.length, 'account');
+  else subjectName = preview.account_name || 'This account';
+  const subtitle = !isBank && !isSet && preview.bank_name && preview.bank_name !== subjectName
     ? `${subjectName} · ${preview.bank_name}`
     : subjectName;
 
@@ -410,11 +458,11 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
   const transfers = _archiveTransfersSection(wording, scope, preview.unlinked_transfers, catchAllLabel);
 
   const trailingSections = [];
-  if (wording.newRows && preview.plaid_connected) {
+  if (wording.newRows && _archivePreviewIsConnected(scope, preview)) {
     trailingSections.push({ key: 'new-rows', heading: 'New transactions', lines: [wording.newRows(scope)] });
   }
   const bankBack = preview.bank_unarchived;
-  if (!isBank && bankBack) {
+  if (!isBank && !isSet && bankBack) {
     const others = Number(bankBack.accounts_still_archived) || 0;
     const lines = [`${bankBack.bank_name || 'Its bank'} is archived too, so it comes back with this account.`];
     if (others > 0) {
@@ -422,15 +470,18 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
     }
     trailingSections.push({ key: 'bank', heading: 'The bank', lines });
   }
+  if (isSet) {
+    trailingSections.push(..._archiveSetTrailingSections(preview, accountSections));
+  }
 
-  const groups = isBank && Array.isArray(preview.accounts)
-    ? preview.accounts.map(accountPreview => _archiveBankGroup(wording, accountPreview, formatDate, catchAllLabel))
+  const groups = (isBank || isSet)
+    ? accountSections.map(accountPreview => _archiveBankGroup(wording, accountPreview, formatDate, catchAllLabel))
     : [];
 
   return {
     action: preview.action,
     scope,
-    title: wording.title[isBank ? ARCHIVE_SCOPE_BANK : ARCHIVE_SCOPE_ACCOUNT],
+    title: wording.title[scope] || wording.title[ARCHIVE_SCOPE_ACCOUNT],
     subtitle,
     subjectName,
     confirmLabel: wording.confirmLabel,
@@ -444,6 +495,69 @@ function buildArchiveDialogModel(preview, scope, options = {}) {
     groups,
     successVerb: wording.success
   };
+}
+
+/** A list of names as words: 'A', 'A and B', 'A, B and C'. */
+function _archiveNameList(names) {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The sections a several-accounts archive or unarchive adds after the
+ * transfers: the links it keeps, the banks it changes, and the accounts it
+ * passes over.
+ * @param {object} preview A several-accounts archive preview.
+ * @param {Array<object>} accountSections Its `accounts`.
+ * @returns {Array<{key: string, heading: string, lines: string[]}>}
+ */
+function _archiveSetTrailingSections(preview, accountSections) {
+  const archiving = preview.action === 'archive';
+  const sections = [];
+
+  if (accountSections.length > 1) {
+    sections.push({
+      key: 'kept-links',
+      heading: 'Transfers between them',
+      lines: [archiving
+        ? 'A transfer between two of these accounts stays linked, since both sides are archived together.'
+        : 'A transfer between two of these accounts stays linked, since both sides come back together.']
+    });
+  }
+
+  const bankLines = [];
+  (preview.banks || []).forEach(bank => {
+    const name = bank.bank_name || 'A bank';
+    if (archiving && !bank.is_archived) {
+      bankLines.push(`${name} is archived as a bank too, with every account under it.`);
+    } else if (!archiving && bank.is_archived) {
+      bankLines.push(`${name} comes back as a bank too.`);
+    }
+  });
+  (preview.banks_unarchived || []).forEach(bank => {
+    const others = Number(bank.accounts_still_archived) || 0;
+    let line = `${bank.bank_name || 'Its bank'} is archived, so it comes back with its accounts here.`;
+    if (others > 0) {
+      line += ` Its other ${archiveCountText(others, 'account')} ${others === 1 ? 'stays' : 'stay'} archived.`;
+    }
+    bankLines.push(line);
+  });
+  if (bankLines.length) sections.push({ key: 'banks', heading: 'Banks', lines: bankLines });
+
+  const passedOver = Array.isArray(preview.accounts_passed_over) ? preview.accounts_passed_over : [];
+  if (passedOver.length) {
+    const names = _archiveNameList(passedOver.map(entry => entry.account_name || 'An account'));
+    const single = passedOver.length === 1;
+    const line = archiving
+      ? `${names} ${single ? 'is archived already and is left as it is' : 'are archived already and are left as they are'}.`
+      : `${names} ${single ? 'is not archived, so it is left as it is' : 'are not archived, so they are left as they are'}.`;
+    sections.push({
+      key: 'passed-over',
+      heading: archiving ? 'Already archived' : 'Not archived',
+      lines: [line]
+    });
+  }
+  return sections;
 }
 
 /**
@@ -509,6 +623,10 @@ function archiveSuccessMessage(model, result) {
     return _closeSuccessMessage(model, body);
   }
   let message = `${model.successVerb} ${model.subjectName}.`;
+  if (model.scope === ARCHIVE_SCOPE_SET) {
+    const changedCount = Array.isArray(body.accounts_changed) ? body.accounts_changed.length : 0;
+    message = `${model.successVerb} ${archiveCountText(changedCount, 'account')}.`;
+  }
   const unlinked = archiveUnlinkedTotal(body.unlinked_transfers);
   if (unlinked > 0) {
     const label = body.catch_all_label || 'your catch-all category';
@@ -516,6 +634,12 @@ function archiveSuccessMessage(model, result) {
   }
   if (body.bank_unarchived && body.bank_unarchived.bank_name) {
     message += ` ${body.bank_unarchived.bank_name} is back too.`;
+  }
+  const banksBack = (Array.isArray(body.banks_unarchived) ? body.banks_unarchived : [])
+    .map(bank => bank.bank_name)
+    .filter(Boolean);
+  if (banksBack.length) {
+    message += ` ${_archiveNameList(banksBack)} ${banksBack.length === 1 ? 'is' : 'are'} back too.`;
   }
   return message;
 }
@@ -609,7 +733,13 @@ function _closeHoldingsSentence(holdings, where, formatDate) {
     + `${_archiveMoneyText(holdings.value)} ${where}${asOf}.`;
 }
 
-function _closeSectionIsBlocked(section) {
+/**
+ * Whether a close preview's account section says the account cannot be
+ * closed yet. The several-accounts picker greys an account on the same test.
+ * @param {{allowed?: boolean, blockers?: string[]}} section
+ * @returns {boolean}
+ */
+function closeSectionIsBlocked(section) {
   if (section.allowed === false) return true;
   return Array.isArray(section.blockers) && section.blockers.length > 0;
 }
@@ -617,7 +747,7 @@ function _closeSectionIsBlocked(section) {
 /** One account's lines inside a bank's or a set's close dialog. */
 function _closeAccountGroup(section, formatDate) {
   const lines = [`Balance ${_archiveMoneyText(section.balance)}`];
-  if (_closeSectionIsBlocked(section)) {
+  if (closeSectionIsBlocked(section)) {
     lines.push(section.sentence || 'It is not finished, so it cannot be closed yet.');
   } else {
     lines.push('Ready to close');
@@ -802,7 +932,7 @@ function _buildCloseDialogModel(preview, scope, wording, formatDate, options) {
   let refusal = null;
   if (!isReopen && (preview.refusal || preview.allowed === false)) {
     const refusalBody = preview.refusal || {};
-    const blockedSections = accountSections.filter(_closeSectionIsBlocked);
+    const blockedSections = accountSections.filter(closeSectionIsBlocked);
     const holdings = blockedSections
       .filter(section => section.plaid_holdings && (section.blockers || []).includes('plaid_holdings'))
       .map(section => _closeHoldingsSentence(

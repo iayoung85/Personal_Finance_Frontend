@@ -227,6 +227,73 @@ async function apiFetchClosePreview(scope, subjectId) {
   return data;
 }
 
+// ── Several accounts at once ─────────────────────────────────
+
+/**
+ * POST a several-accounts body and return the response, or throw with the
+ * API's sentence and, on `payload`, its whole error body.
+ * @param {string} path e.g. '/api/accounts/archive'.
+ * @param {object} body
+ * @param {string} fallback Shown when the error body has no `error`.
+ * @returns {Promise<object>}
+ */
+async function _apiPostAccountSet(path, body, fallback) {
+  const response = await authenticatedFetch(`${BACKEND_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw _apiRefusalError(data, fallback);
+  }
+  return data;
+}
+
+/**
+ * What archiving or unarchiving several accounts and banks at once will
+ * do. Writes nothing. A bank named stands for every account under it.
+ * @param {{action: string, account_ids: string[], bank_ids: string[]}} body
+ *   action is 'archive' or 'unarchive'.
+ * @returns {Promise<object>} Totals on top, a section per account in `accounts`.
+ */
+function apiFetchAccountSetArchivePreview(body) {
+  return _apiPostAccountSet('/api/accounts/archive-preview', body, 'Could not load what this will change.');
+}
+
+/**
+ * Archive or unarchive several accounts and banks at once, all of them or
+ * none. A refusal throws with its body on `payload`.
+ * @param {{action: string, account_ids: string[], bank_ids: string[]}} body
+ * @returns {Promise<object>} accounts_changed, banks_changed, banks_unarchived,
+ *   unlinked_transfers, catch_all_label and the lists passed over.
+ */
+function apiArchiveAccountSet(body) {
+  const failure = body.action === 'unarchive' ? 'Failed to unarchive the accounts' : 'Failed to archive the accounts';
+  return _apiPostAccountSet('/api/accounts/archive', body, failure);
+}
+
+/**
+ * Whether each of several accounts can be closed and what blocks it.
+ * Writes nothing and never asks Plaid.
+ * @param {string[]} accountIds
+ * @returns {Promise<object>} Totals on top, a section per account in `accounts`.
+ */
+function apiFetchAccountSetClosePreview(accountIds) {
+  return _apiPostAccountSet('/api/accounts/close-preview', { account_ids: accountIds },
+    'Could not load what this will change.');
+}
+
+/**
+ * Close several accounts at once, all of them or none. Plaid stays
+ * connected. A refusal throws with its body on `payload`.
+ * @param {string[]} accountIds
+ * @returns {Promise<object>} accounts_closed and already_closed.
+ */
+function apiCloseAccountSet(accountIds) {
+  return _apiPostAccountSet('/api/accounts/close', { account_ids: accountIds }, 'Failed to close the accounts');
+}
+
 /** DEAD CODE could be a tool in the future for a user to fix a balance problem if they see
  *  it is a problem a lot. will implement in future if we get user feedback asking for it.
  * Reset balance history for an account (re-derive opening balance + rebuild ledger).

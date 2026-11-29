@@ -566,10 +566,16 @@ function _healthMeaning(itemHealth) {
  */
 function renderEmptyMainContent() {
   document.getElementById('main-content').innerHTML = `
-    <div class="empty-state-prompt">
+    <div class="empty-state-prompt with-actions">
       <div class="empty-state-icon">🏦</div>
       <h2>Select a bank or account</h2>
       <p>Choose an item from the sidebar to view its details and available actions.</p>
+    </div>
+    <div class="actions-section several-accounts-actions">
+      <h3>Several Accounts at Once</h3>
+      <div class="action-list">
+        ${buildAccountSetActions()}
+      </div>
     </div>
   `;
 }

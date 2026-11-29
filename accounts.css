@@ -1184,10 +1184,185 @@ details[open] > .collapsible-trigger::before {
   color: var(--text-muted);
 }
 
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-secondary:disabled:hover {
+  background: var(--bg-surface);
+}
+
+/* ── Several-Accounts Picker ──────────────────────────────── */
+/* Built on the archive dialog's frame, so the picker and the dialog it
+   opens read as two steps of one flow. */
+.modal-account-set {
+  max-width: 640px;
+}
+
+/* On the All Banks view the prompt shares the pane with the actions below. */
+.empty-state-prompt.with-actions {
+  height: auto;
+  padding: 48px 0 32px;
+}
+.several-accounts-actions {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.account-set-empty {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.account-set-notice {
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--color-info-bg);
+  border: 1px solid var(--color-info-border);
+  border-radius: 6px;
+}
+.account-set-notice-error {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+}
+
+.account-set-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-set-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-set-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.account-set-bank {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-surface-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+.account-set-bank input[type="checkbox"],
+.account-set-account input[type="checkbox"] {
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+.account-set-bank-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-heading);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-set-bank-note {
+  font-size: 12px;
+  color: var(--color-warning);
+}
+.account-set-bank-count {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.account-set-accounts {
+  display: flex;
+  flex-direction: column;
+}
+
+.account-set-account {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px 7px 28px;
+  background: var(--bg-surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+.account-set-account + .account-set-account {
+  border-top: 1px solid var(--border-subtle);
+}
+.account-set-account:hover {
+  background: var(--bg-hover);
+}
+.account-set-account input[type="checkbox"] {
+  margin-top: 2px;
+}
+
+.account-set-account-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.account-set-account-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.account-set-account-name {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.account-set-tag {
+  font-size: 9px;
+  padding: 1px 4px;
+}
+.account-set-account-detail {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.account-set-account-reason {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+/* An account the action would refuse stays listed, greyed, with its reason. */
+.account-set-account.is-greyed,
+.account-set-bank.is-greyed {
+  cursor: not-allowed;
+}
+.account-set-account.is-greyed:hover {
+  background: var(--bg-surface);
+}
+.account-set-account.is-greyed .account-set-account-name,
+.account-set-account.is-greyed .account-set-account-detail,
+.account-set-account.is-greyed .account-set-tag,
+.account-set-account.is-greyed input[type="checkbox"],
+.account-set-bank.is-greyed input[type="checkbox"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 @media (max-width: 600px) {
   .modal-archive {
     width: calc(100% - 32px);
     max-height: 92vh;
+  }
+  .account-set-account {
+    padding-left: 18px;
   }
   .archive-modal-footer {
     flex-wrap: wrap;

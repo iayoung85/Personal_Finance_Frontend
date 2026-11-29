@@ -49,12 +49,14 @@ let _archiveDialog = null;
  *
  * @param {string} scope ARCHIVE_SCOPE_ACCOUNT, ARCHIVE_SCOPE_BANK or ARCHIVE_SCOPE_SET.
  * @param {string|null} subjectId The account or bank id; null for ARCHIVE_SCOPE_SET.
- * @param {{mode?: string, preview?: object, send?: function(string): Promise<object>}} [options]
+ * @param {{mode?: string, preview?: object, send?: function(string): Promise<object>, onBack?: function(): void}} [options]
  *   mode: ARCHIVE_DIALOG_MODE_ARCHIVE (the default) or ARCHIVE_DIALOG_MODE_CLOSE.
  *   preview: a preview already fetched; the dialog then asks for none.
  *   send: sends the change and resolves with the action's response, or
  *   rejects with an Error whose `payload` is the API's 400 body. It is
  *   given the preview's `action`. Required for ARCHIVE_SCOPE_SET.
+ *   onBack: when given, the footer shows Back, which closes the dialog and
+ *   calls it, so the caller can return to whatever opened the dialog.
  */
 async function openArchiveDialog(scope, subjectId, options = {}) {
   const mode = options.mode === ARCHIVE_DIALOG_MODE_CLOSE ? ARCHIVE_DIALOG_MODE_CLOSE : ARCHIVE_DIALOG_MODE_ARCHIVE;
@@ -63,6 +65,7 @@ async function openArchiveDialog(scope, subjectId, options = {}) {
     subjectId,
     mode,
     send: typeof options.send === 'function' ? options.send : null,
+    onBack: typeof options.onBack === 'function' ? options.onBack : null,
     preview: null,
     model: null,
     ticked: new Set(),
@@ -116,6 +119,16 @@ function closeArchiveDialog() {
   if (target && document.contains(target) && typeof target.focus === 'function') {
     target.focus({ preventScroll: true });
   }
+}
+
+/** Back: close the dialog and return to what opened it, unless a request is running. */
+function archiveDialogBack() {
+  const state = _archiveDialog;
+  if (!state || state.busy || !state.onBack) return;
+  const onBack = state.onBack;
+  state.returnFocusTo = null;
+  closeArchiveDialog();
+  onBack();
 }
 
 /** A click on the backdrop, or Escape, closes the dialog unless a request is running. */
@@ -313,6 +326,13 @@ function _archiveDialogSetFooter({ label, kind, enabled, reason, showConfirm }) 
   confirmButton.title = enabled ? '' : reason;
   confirmButton.classList.toggle('hidden', !showConfirm);
   reasonEl.textContent = enabled ? '' : reason;
+
+  const state = _archiveDialog;
+  const backButton = document.getElementById('archive-modal-back');
+  if (backButton) {
+    backButton.classList.toggle('hidden', !(state && state.onBack));
+    backButton.disabled = Boolean(state && state.busy);
+  }
 }
 
 function _archiveDialogShowServerError(message) {

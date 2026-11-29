@@ -24,7 +24,7 @@ const search = load(
 );
 const filters = load(
   ['transactions/filters.js'],
-  'forecastHorizonRuling',
+  'forecastHorizonRuling, viewSwitchKeepsRowOut',
   { TXN_TYPE: { BILL_FUTURE: 'BILL_FUTURE', MANUAL_FUTURE: 'MANUAL_FUTURE' } },
 );
 const links = load(
@@ -84,6 +84,29 @@ test('a row inside the forecast, or of a type the forecast does not limit, is li
   assert.deepEqual(plain(insideSearched), { leftOut: false, listedPastHorizon: false });
   const cleared = filters.forecastHorizonRuling({ date: '2029-03-05' }, 'PLAID_CLEARED', TODAY, FORECAST_END, false);
   assert.deepEqual(plain(cleared), { leftOut: false, listedPastHorizon: false });
+});
+
+// ── The pending and hidden switches ─────────────────────────
+
+const switchesOff = { showPending: false, showHidden: false, unreviewedOnly: false };
+
+test('with the switches off, a bank hold and a hidden row are left out of an ordinary view', () => {
+  assert.equal(filters.viewSwitchKeepsRowOut({ pending: true }, switchesOff, false), true);
+  assert.equal(filters.viewSwitchKeepsRowOut({ is_hidden: true }, switchesOff, false), true);
+  assert.equal(filters.viewSwitchKeepsRowOut({ pending: false, is_hidden: false }, switchesOff, false), false);
+});
+
+test('the row a link names is listed when it is a bank hold or hidden, whatever the switches say', () => {
+  assert.equal(filters.viewSwitchKeepsRowOut({ pending: true }, switchesOff, true), false);
+  assert.equal(filters.viewSwitchKeepsRowOut({ is_hidden: true }, switchesOff, true), false);
+  assert.equal(filters.viewSwitchKeepsRowOut({ pending: true, is_hidden: true }, switchesOff, true), false);
+});
+
+test('a switch that is on, or the unreviewed queue, lists those rows as before', () => {
+  assert.equal(filters.viewSwitchKeepsRowOut({ pending: true }, { ...switchesOff, showPending: true }, false), false);
+  assert.equal(filters.viewSwitchKeepsRowOut({ is_hidden: true }, { ...switchesOff, showHidden: true }, false), false);
+  assert.equal(filters.viewSwitchKeepsRowOut({ pending: true }, { ...switchesOff, showHidden: true }, false), true);
+  assert.equal(filters.viewSwitchKeepsRowOut({ pending: true, is_hidden: true }, { ...switchesOff, unreviewedOnly: true }, false), false);
 });
 
 // ── The links the close dialog writes ───────────────────────

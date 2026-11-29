@@ -34,8 +34,9 @@ $(document).ready(async function () {
     return;
   }
 
-  // 3. Render sidebar
+  // 3. Render sidebar, and the All Banks view with its several-accounts actions
   renderSidebar();
+  renderEmptyMainContent();
   showToast('Accounts loaded', 'success');
 
   // 4. Set default balance date in create-account modal to today

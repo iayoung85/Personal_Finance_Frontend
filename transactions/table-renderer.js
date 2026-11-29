@@ -506,6 +506,16 @@ function renderTransactionTable() {
     optionalFields.push($(this).val());
   });
   
+  // A link to one transaction searches for its id. That row is listed even
+  // past the forecast horizon, and whatever the pending and hidden switches
+  // say, or the link would open an empty list.
+  const searchedTxnId = searchedTransactionId(searchTokens);
+  const viewSwitches = {
+    showPending: showPendingEnabled,
+    showHidden: showHiddenEnabled,
+    unreviewedOnly: unreviewedOnlyEnabled,
+  };
+
   // Every filter but the forecast horizon, the date range and the unreviewed
   // queue, so a row the horizon leaves out can be asked the same questions
   // as a row in the list.
@@ -514,15 +524,11 @@ function renderTransactionTable() {
     if (selectedAccounts.length > 0 && !selectedAccounts.includes(txn.account_id || txn.plaid_account_id)) {
       return false;
     }
-    
-    // Filter pending transactions — always exclude pending from main filter
-    // pass. Pending txns are handled separately below when showPending is on.
-    if (txn.pending && !showPendingEnabled && !unreviewedOnlyEnabled) {
-      return false;
-    }
 
-    // Filter hidden transactions — excluded by default, visible when toggle is on
-    if (txn.is_hidden && !showHiddenEnabled && !unreviewedOnlyEnabled) {
+    // Pending rows are left out unless Show pending is on, and hidden rows
+    // unless Show hidden is on. Pending rows that pass are drawn as their own
+    // block below.
+    if (viewSwitchKeepsRowOut(txn, viewSwitches, isSearchedTransaction(txn, searchedTxnId))) {
       return false;
     }
 
@@ -581,10 +587,6 @@ function renderTransactionTable() {
   // Scheduled rows the horizon leaves out that this view would otherwise
   // list. The line at the far end of the forecast describes them.
   const rowsPastForecastHorizon = [];
-
-  // A link to one transaction searches for its id. That row is listed even
-  // past the forecast horizon, or the link would open an empty list.
-  const searchedTxnId = searchedTransactionId(searchTokens);
 
   // Apply every filter except the unmatched narrowing, so the matched share
   // can be read off the ledger the user would see with the box unticked.
@@ -775,7 +777,10 @@ function renderTransactionTable() {
   
   // Build the combined rendering list following the blueprint block order:
   // scheduled future → pending → cleared/posted (missing rows inline with posted)
-  const hasPendingToShow = showPendingEnabled && pendingTransactions.length > 0;
+  // The pending block shows with Show pending on, or when it holds the one
+  // transaction a link names.
+  const hasPendingToShow = pendingTransactions.length > 0
+    && (showPendingEnabled || pendingTransactions.some(txn => isSearchedTransaction(txn, searchedTxnId)));
   const hasScheduledToShow = scheduledFuture.length > 0;
   const showBankAccountColumn = selectedAccountMode === 'all';
 
