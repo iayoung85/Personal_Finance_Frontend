@@ -1239,8 +1239,7 @@ function _openAddTrendingModal(accountId) {
     document.body.appendChild(overlay);
   }
 
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const currentMonth = todayIso.slice(0, 7);
+  const currentMonth = todayISO().slice(0, 7);
 
   overlay.innerHTML = `
     <div class="modal modal-edit-balance">
@@ -1254,7 +1253,7 @@ function _openAddTrendingModal(accountId) {
         </p>
         <div class="form-group">
           <label for="add-trending-month">Month</label>
-          <input type="month" id="add-trending-month" value="${currentMonth}" max="${currentMonth}">
+          <input type="month" id="add-trending-month" value="${currentMonth}" max="${currentMonth}" placeholder="YYYY-MM">
         </div>
         <div class="form-group">
           <label for="add-trending-balance">Account Balance at End of Month ($)</label>
@@ -1279,11 +1278,11 @@ function _openAddTrendingModal(accountId) {
   balanceInput.focus();
 
   const saveTrending = async () => {
-    const month = document.getElementById('add-trending-month').value;
+    const month = parseMonthInput(document.getElementById('add-trending-month').value);
     const balanceValue = parseFloat(balanceInput.value);
 
     if (!month) {
-      showStatus('Please select a month', 'error');
+      showStatus(`Month: ${MONTH_INPUT_HELP}`, 'error');
       return;
     }
     if (isNaN(balanceValue)) {

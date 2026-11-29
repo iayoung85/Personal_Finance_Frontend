@@ -1098,6 +1098,21 @@ function autoFormatMonthYearInput(inputEl) {
   _wireSegmentedMonthYearInput(inputEl, layout);
 }
 
+/** What to type in an <input type="month"> a browser shows as plain text. */
+const MONTH_INPUT_HELP = 'type the month as YYYY-MM, for example 2026-03.';
+
+/**
+ * Read the value of an <input type="month">. Safari shows that input as a
+ * plain text box, so its value can be anything the user typed.
+ *
+ * @param {string} rawInput - The input's value.
+ * @returns {string} YYYY-MM, or '' when the value is not a month.
+ */
+function parseMonthInput(rawInput) {
+  const trimmed = (rawInput || '').trim();
+  return /^[12]\d{3}-(0[1-9]|1[0-2])$/.test(trimmed) ? trimmed : '';
+}
+
 /**
  * Read the canonical YYYY-MM value from a month/year segmented input.
  *

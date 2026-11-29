@@ -281,15 +281,16 @@ async function generateReport() {
 
   if (reportType === 'balance') {
     interval = 'monthly';
-    const startMonth = document.getElementById('report-start-month').value;
-    const endMonth = document.getElementById('report-end-month').value;
+    const startMonth = parseMonthInput(document.getElementById('report-start-month').value);
+    const endMonth = parseMonthInput(document.getElementById('report-end-month').value);
 
     if (!startMonth || !endMonth) {
-      _showReportsError('Please select both start and end months.');
+      const boxName = startMonth ? 'End Month' : 'Start Month';
+      _showReportsError(`${boxName}: ${MONTH_INPUT_HELP}`);
       return;
     }
 
-    // type="month" gives "YYYY-MM"; expand to first/last day
+    // Expand "YYYY-MM" to the first and last day
     startDate = startMonth + '-01';
     const [endYear, endMon] = endMonth.split('-').map(Number);
     const lastDay = new Date(endYear, endMon, 0).getDate();
