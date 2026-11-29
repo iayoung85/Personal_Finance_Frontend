@@ -58,6 +58,10 @@
   background: var(--bg-input);
   color: var(--text-primary);
 }
+.bill-field label.is-disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
 .bill-field small {
   font-size: 11px;
   color: var(--text-muted);

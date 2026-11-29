@@ -136,6 +136,12 @@
   vertical-align: middle;
 }
 
+.bill-skip-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 /* ── Group-by Headers ─────────────────────────────────────── */
 .group-header-row {
   cursor: pointer;

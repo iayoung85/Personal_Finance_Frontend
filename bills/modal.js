@@ -877,7 +877,83 @@ function _bmRenderWeekly(editData, today) {
     <div class="bill-field">
       <label>Day of Week</label>
       <div class="dow-buttons" id="dow-buttons">${dowButtons}</div>
+    </div>
+    <div class="bill-field">
+      <label id="bill-skip-third-label">
+        <input type="checkbox" id="bill-skip-third" style="margin-right: 6px;" aria-describedby="bill-skip-third-note" ${editData?.skip_third_in_month ? 'checked' : ''}>
+        Skip the 3rd occurrence in a month
+      </label>
+      <small id="bill-skip-third-note" style="display: block; margin-top: 2px;"></small>
     </div>`;
+}
+
+/**
+ * True for the one schedule that can skip its third date in a month.
+ * @param {{frequency: string, interval: number}} schedule
+ * @returns {boolean}
+ */
+function _bmIsEveryTwoWeeks(schedule) {
+  return schedule.frequency === 'weekly' && schedule.interval === 2;
+}
+
+/**
+ * Whether the schedule skips the third date in a month. A ticked flag on any
+ * other schedule reads as off, as the API reads it.
+ * @param {{frequency: string, interval: number, skip_third_in_month?: boolean}} schedule
+ * @returns {boolean}
+ */
+function _bmSkipsThirdInMonth(schedule) {
+  return !!schedule.skip_third_in_month && _bmIsEveryTwoWeeks(schedule);
+}
+
+/**
+ * Whether the schedule skips this date. Two-week steps put the third date of a
+ * month 28 days after the first, so it is always the 29th or later, and any
+ * date that late has two before it. Mirrors the API's recurrence engine.
+ * @param {{frequency: string, interval: number, skip_third_in_month?: boolean}} schedule
+ * @param {Date} date
+ * @returns {boolean}
+ */
+function _bmIsSkippedThirdDate(schedule, date) {
+  return _bmSkipsThirdInMonth(schedule) && date.getDate() >= 29;
+}
+
+/**
+ * What the "Skip the 3rd occurrence" checkbox shows on the weekly form.
+ * @param {number} interval weeks between dates
+ * @param {boolean} wanted the user's last choice while the box was enabled
+ * @returns {{disabled: boolean, checked: boolean, note: string}}
+ */
+function _bmSkipThirdControlState(interval, wanted) {
+  const schedule = { frequency: 'weekly', interval, skip_third_in_month: wanted };
+  if (!_bmIsEveryTwoWeeks(schedule)) {
+    return { disabled: true, checked: false, note: 'Only for a bill that repeats every 2 weeks' };
+  }
+  return {
+    disabled: false,
+    checked: _bmSkipsThirdInMonth(schedule),
+    note: 'The third date in any calendar month is left out of the schedule'
+  };
+}
+
+/** Greys the checkbox out, or back in, to follow the interval field. */
+function _bmSyncSkipThirdControl() {
+  const checkbox = document.getElementById('bill-skip-third');
+  if (!checkbox) return;
+  // Retyping the interval passes through other values, so the choice is kept
+  // aside and put back if the interval returns to 2.
+  if (!checkbox.disabled) checkbox.dataset.wanted = String(checkbox.checked);
+  const state = _bmSkipThirdControlState(_bmReadInterval(), checkbox.dataset.wanted === 'true');
+  checkbox.disabled = state.disabled;
+  checkbox.checked = state.checked;
+  document.getElementById('bill-skip-third-label').classList.toggle('is-disabled', state.disabled);
+  document.getElementById('bill-skip-third-note').textContent = state.note;
+}
+
+/** @returns {number} the interval field's value, 1 when empty or absent */
+function _bmReadInterval() {
+  const intervalInput = document.getElementById('bill-interval');
+  return intervalInput ? parseInt(intervalInput.value, 10) || 1 : 1;
 }
 
 function _bmRenderMonthly(editData, today) {
@@ -1085,6 +1161,7 @@ function _billModalUpdatePreview() {
   const datesEl = document.getElementById('bill-preview-dates');
   if (!summaryEl || !datesEl) return;
 
+  _bmSyncSkipThirdControl();
   const formData = _billModalReadFormData();
   if (!formData) {
     summaryEl.textContent = 'Select a frequency and fill in the details above to see a preview.';
@@ -1103,11 +1180,28 @@ function _billModalUpdatePreview() {
   const amountStr = formData.amount ? formatCurrency(formData.amount) : '—';
   const amountPrefix = formData.isCredit ? '+' : '−';
 
-  datesEl.innerHTML = dates.map((dateStr, idx) => {
-    const displayDate = formatDate(dateStr);
+  datesEl.innerHTML = _bmPreviewDatesHtml(dates, `${amountPrefix}${amountStr}`);
+}
+
+/**
+ * @param {Array<{date: string, skipped: boolean}>} dates
+ * @param {string} amountText
+ * @returns {string} HTML; skipped dates are struck through and take no number
+ */
+function _bmPreviewDatesHtml(dates, amountText) {
+  let paymentNumber = 0;
+  return dates.map(({ date, skipped }) => {
+    const displayDate = formatDate(date);
+    let label;
+    if (skipped) {
+      label = `<s>${displayDate}</s>`;
+    } else {
+      paymentNumber++;
+      label = `#${paymentNumber} — ${displayDate}`;
+    }
     return `<div class="preview-date-item">
-      <span class="date-label">#${idx + 1} — ${displayDate}</span>
-      <span class="date-amount">${amountPrefix}${amountStr}</span>
+      <span class="date-label">${label}</span>
+      <span class="date-amount">${skipped ? 'Skipped' : amountText}</span>
     </div>`;
   }).join('');
 }
@@ -1132,7 +1226,7 @@ function _bmGenerateDescription(formData) {
       const dayName = _BILL_DAY_NAMES[formData.day_of_week ?? 0];
       freqDesc = formData.interval === 1
         ? `Every ${dayName} starting ${formatDate(formData.start_date)}`
-        : `Every ${formData.interval} weeks on ${dayName} starting ${formatDate(formData.start_date)}`;
+        : `Every ${formData.interval} weeks on ${dayName}${_bmSkipsThirdInMonth(formData) ? ', skipping the 3rd in a month,' : ''} starting ${formatDate(formData.start_date)}`;
       break;
     }
     case 'monthly': {
@@ -1197,8 +1291,8 @@ function _bmResolveMonthDay(year, monthIndex, day) {
  * @param {object} formData
  * @param {object|null} originalBill the bill being edited, or null on create
  * @param {string} todayStr YYYY-MM-DD
- * @param {number} count
- * @returns {string[]}
+ * @param {number} count payments to list
+ * @returns {Array<{date: string, skipped: boolean}>}
  */
 function _bmUpcomingPreviewDates(formData, originalBill, todayStr, count) {
   let effectiveStart;
@@ -1212,14 +1306,17 @@ function _bmUpcomingPreviewDates(formData, originalBill, todayStr, count) {
 }
 
 /**
+ * Skipped third-in-month dates are listed in their place on top of `count`, and
+ * use none of an occurrence limit, so none is listed after the last payment.
  * @param {object} formData
- * @param {number} count
+ * @param {number} count payments to list
  * @param {string} [fromDateStr] YYYY-MM-DD; earlier dates still count toward an
  *   occurrence limit but are not listed
- * @returns {string[]}
+ * @returns {Array<{date: string, skipped: boolean}>}
  */
 function _bmGeneratePreviewDates(formData, count, fromDateStr) {
   const dates = [];
+  const skippedDates = [];
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const startDate = formData.start_date ? new Date(formData.start_date + 'T00:00:00') : today;
@@ -1229,8 +1326,7 @@ function _bmGeneratePreviewDates(formData, count, fromDateStr) {
   let iterations = 0;
 
   if (formData.frequency === 'once') {
-    dates.push(toISODateStr(startDate));
-    return dates;
+    return [{ date: toISODateStr(startDate), skipped: false }];
   }
 
   const interval = formData.interval || 1;
@@ -1258,7 +1354,11 @@ function _bmGeneratePreviewDates(formData, count, fromDateStr) {
       let cursor = new Date(startDate);
       while (dates.length < count && occurrenceCount < maxOcc && iterations < maxIterations) {
         if (endDate && cursor > endDate) break;
-        addOccurrence(cursor);
+        if (_bmIsSkippedThirdDate(formData, cursor)) {
+          if (cursor >= fromDate) skippedDates.push(toISODateStr(cursor));
+        } else {
+          addOccurrence(cursor);
+        }
         cursor.setDate(cursor.getDate() + 7 * interval);
         iterations++;
       }
@@ -1342,7 +1442,10 @@ function _bmGeneratePreviewDates(formData, count, fromDateStr) {
     }
   }
 
-  return dates;
+  const listed = dates.map(date => ({ date, skipped: false }))
+    .concat(skippedDates.map(date => ({ date, skipped: true })));
+  if (skippedDates.length > 0) listed.sort((a, b) => a.date.localeCompare(b.date));
+  return listed;
 }
 
 function _bmLastWeekdayOfMonth(year, month, targetDow) {
@@ -1378,8 +1481,8 @@ function _billModalReadFormData() {
     startDate = startDateInput ? getDateInputValue(startDateInput) : _bmTodayStr();
   }
 
-  const intervalInput = document.getElementById('bill-interval');
-  const interval = intervalInput ? parseInt(intervalInput.value, 10) || 1 : 1;
+  const interval = _bmReadInterval();
+  const skipThirdCheckbox = document.getElementById('bill-skip-third');
 
   const endType = document.getElementById('bill-end-type').value;
   const endDate = endType === 'on_date' ? getDateInputValue('bill-end-date') : null;
@@ -1444,6 +1547,9 @@ function _billModalReadFormData() {
     second_day_of_month: secondDayOfMonth,
     day_of_week: dayOfWeek,
     second_date: secondDate,
+    skip_third_in_month: _bmSkipsThirdInMonth({
+      frequency, interval, skip_third_in_month: !!skipThirdCheckbox && skipThirdCheckbox.checked
+    }),
     end_type: endType,
     end_date: endDate,
     max_occurrences: maxOccurrences,
@@ -1683,6 +1789,10 @@ function _buildBillUpdatePayload(billId, formData, signedAmount, transferAccount
   }
 
   Object.assign(payload, _bmScheduleChanges(formData, originalBill));
+  // Kept out of the schedule fields, which decide whether a start date goes
+  // with the save: the flag alone never moves the bill's start.
+  _setBillEditPayloadField(payload, 'skip_third_in_month',
+    _bmSkipsThirdInMonth(formData), !!originalBill.skip_third_in_month);
 
   return payload;
 }
@@ -1792,6 +1902,7 @@ async function _billModalSave() {
       day_of_month: formData.day_of_month,
       second_day_of_month: formData.second_day_of_month,
       day_of_week: formData.day_of_week,
+      skip_third_in_month: _bmSkipsThirdInMonth(formData),
       end_type: formData.end_type,
       end_date: formData.end_date,
       max_occurrences: formData.max_occurrences,

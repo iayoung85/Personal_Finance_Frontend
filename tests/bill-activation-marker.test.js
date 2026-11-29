@@ -7,11 +7,11 @@ const vm = require('node:vm');
 const box = { module: { exports: {} } };
 vm.runInNewContext(
   `${fs.readFileSync(path.join(__dirname, '..', 'bills/bill-status.js'), 'utf8')}\n`
-    + 'module.exports = { billActivationMarker, billModalToggleState, isBillAccountRefusal };',
+    + 'module.exports = { billActivationMarker, billModalToggleState, isBillAccountRefusal, billSkippedDateNote };',
   box,
   { filename: 'bill-status.js' },
 );
-const { billActivationMarker, billModalToggleState, isBillAccountRefusal } = box.module.exports;
+const { billActivationMarker, billModalToggleState, isBillAccountRefusal, billSkippedDateNote } = box.module.exports;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const problem = {
@@ -103,3 +103,12 @@ test('the archived and closed refusals are the ones shown as whole sentences', (
   assert.equal(isBillAccountRefusal('toString'), false);
 });
 
+
+test('a skipped date still ahead this month is noted; a past or absent one is not', () => {
+  const bill = { skipped_date_this_month: '2027-01-29' };
+  assert.equal(billSkippedDateNote(bill, '2027-01-04'), 'Skips Jan 29');
+  assert.equal(billSkippedDateNote(bill, '2027-01-29'), 'Skips Jan 29');
+  assert.equal(billSkippedDateNote(bill, '2027-01-30'), '');
+  assert.equal(billSkippedDateNote({ skipped_date_this_month: null }, '2027-01-04'), '');
+  assert.equal(billSkippedDateNote({}, '2027-01-04'), '');
+});

@@ -1,7 +1,8 @@
 // ============================================================
-// bills/bill-status.js — Why a bill cannot be switched on
-// Reads the API's `activation_problem` on a bill and says what the
-// row shows. No DOM access, so node tests can load this file.
+// bills/bill-status.js — What a bill's row says about its state
+// Why a bill cannot be switched on (the API's `activation_problem`),
+// and the date it skips this month (`skipped_date_this_month`).
+// No DOM access, so node tests can load this file.
 // ============================================================
 
 // The reason codes the API puts on `activation_problem`, and on the refusal
@@ -61,4 +62,22 @@ function billModalToggleState(bill) {
     return { label, disabled: true, reason: marker.reason };
   }
   return { label, disabled: false, reason: '' };
+}
+
+const BILL_STATUS_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * The note a bill row shows while a date its schedule skips is still ahead
+ * this month. A page left open past the date still holds it, so a past one
+ * is dropped here.
+ *
+ * @param {{skipped_date_this_month?: string|null}} bill
+ * @param {string} todayStr - YYYY-MM-DD
+ * @returns {string} e.g. 'Skips Jan 29'; empty when there is nothing to say.
+ */
+function billSkippedDateNote(bill, todayStr) {
+  const skippedDate = bill ? bill.skipped_date_this_month : null;
+  if (!skippedDate || skippedDate < todayStr) return '';
+  const [, month, day] = skippedDate.split('-').map(Number);
+  return `Skips ${BILL_STATUS_MONTH_NAMES[month - 1]} ${day}`;
 }

@@ -486,6 +486,8 @@ function _wireUpBillFilters() {
 function _renderBillRow(bill) {
   const nextOcc = bill.upcoming_occurrences?.[0];
   const nextDate = nextOcc ? formatDate(nextOcc.date) : (bill.is_active ? 'No upcoming' : 'Paused');
+  const skipNote = billSkippedDateNote(bill, todayISO());
+  const skipNoteHtml = skipNote ? `<div class="bill-skip-note">${escapeHtml(skipNote)}</div>` : '';
   const isTransfer = !!bill.transfer_account_id;
   const isOut = bill.amount < 0;
   const dirBadge = isTransfer
@@ -527,7 +529,7 @@ function _renderBillRow(bill) {
     : '';
 
   return `<tr class="${rowClass}">
-    <td>${nextDate}</td>
+    <td>${nextDate}${skipNoteHtml}</td>
     <td style="text-align:center;">${importantCell}</td>
     <td>${dirBadge}</td>
     <td>${escapeHtml(bill.description)}${variableNote}${autoPayNote}${activationBadge}</td>
