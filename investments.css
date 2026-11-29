@@ -651,15 +651,6 @@
   cursor: pointer;
 }
 
-.alloc-badge {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-}
-
 /* ── Export dropdown ─────────────────────── */
 .export-dropdown-wrapper {
   position: relative;

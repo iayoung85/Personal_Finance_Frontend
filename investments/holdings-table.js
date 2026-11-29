@@ -447,19 +447,24 @@ function toggleGroup(groupId, headerRow) {
 
 // ─── Allocation cell rendering ───────────────────────────────
 
+/**
+ * The allocation dropdown of one holding, showing the category it is in.
+ * Picking another moves it; picking the dash takes it out of any category.
+ *
+ * @param {string} securityId
+ * @returns {string} HTML for the cell.
+ */
 function _renderAllocCell(securityId) {
   if (!securityId || allocationCategories.length === 0) return '—';
 
   const security = securitiesData.find(s => s.security_id === securityId);
   const allocName = security ? security.enriched_allocation_category : null;
 
-  if (allocName) {
-    return `<span class="alloc-badge">${allocName}</span>`;
-  }
-
-  const options = allocationCategories.map(cat =>
-    `<option value="${cat.category_name}">${cat.category_name}</option>`
-  ).join('');
+  const options = allocationCategories.map(cat => {
+    const selected = cat.category_name === allocName ? ' selected' : '';
+    const name = _escapeHtmlInv(cat.category_name);
+    return `<option value="${name.replace(/"/g, '&quot;')}"${selected}>${name}</option>`;
+  }).join('');
 
   return `<select class="alloc-assign-select" onchange="assignAllocation('${securityId}', this.value); event.stopPropagation();" onclick="event.stopPropagation();">
     <option value="">—</option>
@@ -467,19 +472,29 @@ function _renderAllocCell(securityId) {
   </select>`;
 }
 
+/**
+ * Save a holding's allocation category.
+ *
+ * @param {string} securityId
+ * @param {string} categoryName - Empty to take the holding out of any category.
+ */
 async function assignAllocation(securityId, categoryName) {
-  if (!categoryName) return;
   try {
     await allocateSecurityApi(securityId, categoryName);
     const secIdx = securitiesData.findIndex(s => s.security_id === securityId);
     if (secIdx >= 0) {
-      securitiesData[secIdx].enriched_allocation_category = categoryName;
+      securitiesData[secIdx].enriched_allocation_category = categoryName || null;
     }
     renderHoldingsTable();
     renderInvestmentChart();
-    showInvestmentMessage('Security assigned to allocation category', 'success');
+    const message = categoryName
+      ? 'Security assigned to allocation category'
+      : 'Security removed from its allocation category';
+    showInvestmentMessage(message, 'success');
   } catch (error) {
-    showInvestmentMessage(error.message || 'Failed to assign allocation', 'error');
+    // The dropdown shows the pick that was not saved; redraw the saved one.
+    renderHoldingsTable();
+    showInvestmentMessage(error.message || 'Failed to change the allocation', 'error');
   }
 }
 
