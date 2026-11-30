@@ -97,6 +97,29 @@ function _formatAgreementDateInWords(isoDate, todayIso) {
 }
 
 /**
+ * The sentence that says how much pending money the bank's balance leaves
+ * out, for a matched account. Empty when the API sent no amount (an API
+ * not yet restarted, or an account with no pending walk) or when the
+ * bank counts every pending row. The amount is the API's net in ledger
+ * sign, so a negative one is money out.
+ * @param {object} agreement - The API's bank_agreement object.
+ * @param {function(string): string} mask - Applied to the money figure.
+ * @returns {string}
+ */
+function _uncountedPendingSentence(agreement, mask) {
+  const raw = agreement ? agreement.uncounted_pending : null;
+  if (raw === null || raw === undefined) return '';
+  const net = Number.parseFloat(raw);
+  // Compare in whole cents so a stray "-0.00" reads as nothing to say.
+  if (!Number.isFinite(net) || Math.round(Math.abs(net) * 100) === 0) return '';
+  const noun = net < 0 ? 'charges' : 'deposits';
+  const amount = mask(`$${Math.abs(net).toLocaleString('en-US', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  })}`);
+  return `The bank is not counting ${amount} of pending ${noun} yet.`;
+}
+
+/**
  * What the Plaid balance indicator and the sidebar dot show for one
  * account, read from the API's bank_agreement object.
  *
@@ -123,12 +146,14 @@ function bankAgreementIndicatorState(account, mask) {
 
   if (agreement.status === 'matched') {
     const afterPending = agreement.matched_at === 'pending' ? ' (after pending rows)' : '';
+    const uncounted = _uncountedPendingSentence(agreement, mask);
+    const uncountedText = uncounted ? `. ${uncounted}` : '';
     return {
       visible: true,
       mismatched: false,
       hasHistory,
       text,
-      title: `Plaid balance matches app balance${afterPending}`,
+      title: `Plaid balance matches app balance${afterPending}${uncountedText}`,
       dotTitle: '',
     };
   }
@@ -192,9 +217,11 @@ function buildBankAgreementPanelModel(response, options) {
 
   if (agreement.status !== 'mismatched') {
     model.state = 'matched';
-    model.message = agreement.matched_at === 'pending'
+    const agrees = agreement.matched_at === 'pending'
       ? 'The ledger agrees with the bank now, after pending rows.'
       : 'The ledger agrees with the bank now.';
+    const uncounted = _uncountedPendingSentence(agreement, mask);
+    model.message = uncounted ? `${agrees} ${uncounted}` : agrees;
     return model;
   }
 

@@ -275,3 +275,90 @@ test('indicator: an investment account keeps its dot but has no history to open'
   assert.equal(banking.hasHistory, true);
   assert.doesNotMatch(banking.dotTitle, /holdings/);
 });
+
+test('indicator: a matched account says how much pending money the bank is not counting', () => {
+  const account = {
+    current_balance: 4000,
+    plaid_balance: 3998.94,
+    bank_agreement: { status: 'matched', matched_at: 'pending', gap: '4.00', uncounted_pending: '-17.83' },
+  };
+  const titleFor = (matchedAt, uncounted) => plain(bankAgreementIndicatorState({
+    ...account,
+    bank_agreement: { ...account.bank_agreement, matched_at: matchedAt, uncounted_pending: uncounted },
+  }, showAll)).title;
+
+  assert.equal(
+    titleFor('pending', '-17.83'),
+    'Plaid balance matches app balance (after pending rows). The bank is not counting $17.83 of pending charges yet.',
+  );
+  assert.equal(
+    titleFor('cleared', '-423.54'),
+    'Plaid balance matches app balance. The bank is not counting $423.54 of pending charges yet.',
+  );
+  assert.equal(
+    titleFor('cleared', '1355.52'),
+    'Plaid balance matches app balance. The bank is not counting $1,355.52 of pending deposits yet.',
+  );
+  assert.equal(
+    titleFor('pending', '+20.00'),
+    'Plaid balance matches app balance (after pending rows). The bank is not counting $20.00 of pending deposits yet.',
+  );
+});
+
+test('indicator: a zero, null or missing uncounted amount reads as it always did', () => {
+  const titleFor = (matchedAt, agreementFields) => plain(bankAgreementIndicatorState({
+    current_balance: 10,
+    plaid_balance: 10,
+    bank_agreement: { status: 'matched', matched_at: matchedAt, gap: '0.00', ...agreementFields },
+  }, showAll)).title;
+
+  for (const fields of [{ uncounted_pending: '0.00' }, { uncounted_pending: '-0.00' }, { uncounted_pending: null }, {}]) {
+    assert.equal(titleFor('cleared', fields), 'Plaid balance matches app balance');
+    assert.equal(titleFor('pending', fields), 'Plaid balance matches app balance (after pending rows)');
+  }
+});
+
+test('indicator: the uncounted amount goes through the mask', () => {
+  const state = plain(bankAgreementIndicatorState({
+    current_balance: 10,
+    plaid_balance: 10,
+    bank_agreement: { status: 'matched', matched_at: 'pending', gap: '0.00', uncounted_pending: '-17.83' },
+  }, maskAll));
+  assert.equal(
+    state.title,
+    `Plaid balance matches app balance (after pending rows). The bank is not counting ${MASK} of pending charges yet.`,
+  );
+});
+
+test('indicator: a mismatch ignores the uncounted amount', () => {
+  const state = plain(bankAgreementIndicatorState({
+    current_balance: 100,
+    plaid_balance: 60,
+    bank_agreement: { status: 'mismatched', matched_at: null, gap: '40.00', uncounted_pending: '-17.83' },
+  }, showAll));
+  assert.equal(state.title, 'Plaid reports $60.00 but app calculates $100.00 (difference: $40.00)');
+});
+
+test('panel: a matched account carries the same uncounted-pending sentence', () => {
+  const build = (matchedAt, uncounted, mask = showAll) => plain(buildBankAgreementPanelModel(
+    { bank_agreement: { status: 'matched', matched_at: matchedAt, gap: '0.00', uncounted_pending: uncounted }, days: [], suspect_rows: [] },
+    { mask, todayIso: TODAY },
+  ));
+
+  assert.equal(
+    build('cleared', '-17.83').message,
+    'The ledger agrees with the bank now. The bank is not counting $17.83 of pending charges yet.',
+  );
+  assert.equal(
+    build('pending', '1355.52').message,
+    'The ledger agrees with the bank now, after pending rows. The bank is not counting $1,355.52 of pending deposits yet.',
+  );
+  assert.equal(
+    build('pending', '-17.83', maskAll).message,
+    `The ledger agrees with the bank now, after pending rows. The bank is not counting ${MASK} of pending charges yet.`,
+  );
+  for (const uncounted of ['0.00', null, undefined]) {
+    assert.equal(build('cleared', uncounted).message, 'The ledger agrees with the bank now.');
+    assert.equal(build('pending', uncounted).message, 'The ledger agrees with the bank now, after pending rows.');
+  }
+});
