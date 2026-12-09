@@ -46,6 +46,59 @@ function derivePrice(security, holding) {
   return price || 0;
 }
 
+/**
+ * Cost basis and gain of one combined row, totaled over its lots.
+ *
+ * A lot with no cost basis has no gain, so it adds to neither total: the
+ * row's gain is always the sum of the gains its lots show. Subtracting the
+ * known cost basis from the row's full value would count every lot with no
+ * basis as pure gain. The totals are partial when some lots have a basis
+ * and a lot that holds value does not.
+ *
+ * @param {Array<{value: number, cost_basis: (number|null)}>} lots
+ * @returns {{costBasis: (number|null), gainLoss: (number|null), lotCount: number, lotsWithoutBasis: number, isPartial: boolean}}
+ *   costBasis and gainLoss are null when no lot has a cost basis.
+ */
+function summarizeLotGains(lots) {
+  let costBasis = null;
+  let gainLoss = null;
+  let lotsWithoutBasis = 0;
+
+  lots.forEach(lot => {
+    const lotValue = Number.isFinite(lot.value) ? lot.value : 0;
+    if (lot.cost_basis === null || lot.cost_basis === undefined || !Number.isFinite(lot.cost_basis)) {
+      if (lotValue !== 0) lotsWithoutBasis += 1;
+      return;
+    }
+    costBasis = (costBasis || 0) + lot.cost_basis;
+    gainLoss = (gainLoss || 0) + (lotValue - lot.cost_basis);
+  });
+
+  return {
+    costBasis: costBasis,
+    gainLoss: gainLoss,
+    lotCount: lots.length,
+    lotsWithoutBasis: lotsWithoutBasis,
+    isPartial: costBasis !== null && lotsWithoutBasis > 0
+  };
+}
+
+/**
+ * The sentence a partial combined row shows on hover, or '' when its totals cover every lot.
+ *
+ * @param {{isPartial: boolean, lotCount: number, lotsWithoutBasis: number}} summary
+ *   From summarizeLotGains.
+ * @returns {string}
+ */
+function partialBasisNote(summary) {
+  if (!summary || !summary.isPartial) return '';
+  const missing = summary.lotsWithoutBasis;
+  const subject = missing === 1 ? '1 lot has' : `${missing} lots have`;
+  const covered = summary.lotCount - missing;
+  const rest = covered === 1 ? 'the 1 lot that has one' : `the ${covered} lots that have one`;
+  return `${subject} no cost basis. Cost basis and gain cover ${rest}.`;
+}
+
 function csvEscape(value) {
   if (value === null || value === undefined) return '';
   const str = String(value);

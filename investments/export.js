@@ -82,7 +82,7 @@ function _buildHoldingsCSV() {
 
   const rows = [['Ticker', 'Name', 'Type', 'Sector', 'Industry', 'Allocation', 'Qty', 'Price', 'Value', 'Cost Basis', 'Gain/Loss']];
   grouped.forEach(group => {
-    const gainLoss = _computeGainLoss(group.total_value, group.total_cost_basis);
+    const gainLoss = group.total_gain_loss;
     const security = securitiesData.find(s => s.security_id === group.security_id);
     const allocCategory = security ? (security.enriched_allocation_category || '') : '';
 

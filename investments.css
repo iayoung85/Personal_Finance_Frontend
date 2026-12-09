@@ -68,6 +68,19 @@
   color: var(--color-negative, #F87171);
 }
 
+/* A combined row whose cost basis and gain leave out a lot with no cost basis. */
+.partial-basis-flag {
+  color: var(--text-muted);
+  border: 1px solid var(--border-primary);
+  font-size: 10px;
+  font-weight: normal;
+  padding: 0 4px;
+  border-radius: 3px;
+  margin-left: 4px;
+  cursor: help;
+  white-space: nowrap;
+}
+
 /* ── Account-mode section headers ────────── */
 .account-section {
   margin-bottom: 16px;

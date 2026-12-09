@@ -68,8 +68,9 @@ function _renderPoolModeTable(container, selectedIds) {
   `;
 
   filtered.forEach((group, index) => {
-    const gainLoss = _computeGainLoss(group.total_value, group.total_cost_basis);
+    const gainLoss = group.total_gain_loss;
     const gainLossClass = gainLoss !== null ? (gainLoss >= 0 ? 'positive-gain' : 'negative-gain') : '';
+    const partialFlag = _renderPartialBasisFlag(group);
 
     html += `
       <tr class="holding-group-header" onclick="toggleGroup('group-${index}', this)">
@@ -82,8 +83,8 @@ function _renderPoolModeTable(container, selectedIds) {
         <td>${group.total_quantity.toFixed(4)}</td>
         <td>${formatCurrency(group.price)}</td>
         <td>${formatCurrency(group.total_value)}</td>
-        <td>${formatCurrency(group.total_cost_basis)}</td>
-        <td class="${gainLossClass}">${_formatGainLoss(gainLoss)}</td>
+        <td>${formatCurrency(group.total_cost_basis)}${partialFlag}</td>
+        <td class="${gainLossClass}">${_formatGainLoss(gainLoss)}${partialFlag}</td>
         <td>${_renderAllocCell(group.security_id)}</td>
       </tr>
     `;
@@ -243,6 +244,8 @@ function _buildGroupedByTicker(selectedAccountIds) {
             total_quantity: 0,
             total_value: 0,
             total_cost_basis: null,
+            total_gain_loss: null,
+            basis_summary: null,
             holdings: []
           };
         }
@@ -251,11 +254,6 @@ function _buildGroupedByTicker(selectedAccountIds) {
 
         grouped[key].total_quantity += quantity;
         grouped[key].total_value += value;
-
-        // Accumulate cost basis (only when available)
-        if (costBasis !== null) {
-          grouped[key].total_cost_basis = (grouped[key].total_cost_basis || 0) + costBasis;
-        }
 
         grouped[key].holdings.push({
           institution: institution,
@@ -269,7 +267,13 @@ function _buildGroupedByTicker(selectedAccountIds) {
     });
   });
 
-  return Object.values(grouped);
+  const groups = Object.values(grouped);
+  groups.forEach(group => {
+    group.basis_summary = summarizeLotGains(group.holdings);
+    group.total_cost_basis = group.basis_summary.costBasis;
+    group.total_gain_loss = group.basis_summary.gainLoss;
+  });
+  return groups;
 }
 
 function _buildGroupedByAccount(selectedAccountIds) {
@@ -400,7 +404,7 @@ function _getSortValue(group, column) {
     case 'price': return group.price;
     case 'total_value': return group.total_value;
     case 'cost_basis': return group.total_cost_basis;
-    case 'gain_loss': return _computeGainLoss(group.total_value, group.total_cost_basis);
+    case 'gain_loss': return group.total_gain_loss;
     default: return group.total_value;
   }
 }
@@ -432,6 +436,17 @@ function _computeGainLoss(value, costBasis) {
   if (costBasis === null || costBasis === undefined || !Number.isFinite(costBasis)) return null;
   if (value === null || value === undefined || !Number.isFinite(value)) return null;
   return value - costBasis;
+}
+
+/**
+ * The mark beside a combined row's cost basis and gain when a lot has no cost basis.
+ * @param {{basis_summary: Object}} group
+ * @returns {string} HTML, or '' when the totals cover every lot.
+ */
+function _renderPartialBasisFlag(group) {
+  const note = partialBasisNote(group.basis_summary);
+  if (!note) return '';
+  return ` <span class="partial-basis-flag" title="${note}">partial</span>`;
 }
 
 function _formatGainLoss(gainLoss) {
