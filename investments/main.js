@@ -295,6 +295,25 @@ async function submitCsvPreview() {
   }
 }
 
+/**
+ * The box that says which columns a holdings file lacks and what will be blank.
+ * @param {Object} body The preview or import response.
+ * @returns {string} HTML, or '' when the file has every column.
+ */
+function _renderCsvColumnWarnings(body) {
+  const warnings = csvColumnWarnings(body);
+  if (warnings.length === 0) return '';
+  let html = '<div role="status" style="background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); color: var(--text-primary); padding: 10px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; text-align: left;">';
+  html += '<strong style="color: var(--color-warning);">⚠ This file is missing a column the import reads.</strong>';
+  html += ' The broker may have renamed it.';
+  html += '<ul style="margin: 6px 0 0; padding-left: 20px;">';
+  warnings.forEach(sentence => {
+    html += `<li>${_escapeHtmlInv(sentence)}</li>`;
+  });
+  html += '</ul></div>';
+  return html;
+}
+
 function _renderCsvPreview(preview) {
   const container = document.getElementById('csv-preview-content');
   const importBtn = document.getElementById('csv-import-btn');
@@ -313,6 +332,8 @@ function _renderCsvPreview(preview) {
     html += ' Nothing in the file is imported while it lists a closed account. To reopen an account, open it on the <a href="accounts.html">Accounts</a> page.';
     html += '</div>';
   }
+
+  html += _renderCsvColumnWarnings(preview);
 
   if (accounts.length > 0) {
     html += '<table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px;">';
@@ -391,7 +412,7 @@ async function submitCsvImport() {
 
 function _renderCsvDone(result) {
   const container = document.getElementById('csv-done-content');
-  const accountsUpdated = result.accounts_updated || 0;
+  const accountsUpdated = Array.isArray(result.accounts_updated) ? result.accounts_updated.length : 0;
   const securitiesUpserted = result.securities_upserted || 0;
   const downloadDate = result.download_date || '—';
 
@@ -405,5 +426,6 @@ function _renderCsvDone(result) {
         CSV date: ${_escapeHtmlInv(downloadDate)}
       </p>
     </div>
+    ${_renderCsvColumnWarnings(result)}
   `;
 }

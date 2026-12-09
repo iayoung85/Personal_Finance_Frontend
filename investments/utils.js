@@ -213,3 +213,17 @@ function csvClosedAccountRefusal(preview) {
   }
   return `${closedNames.join(', ')} are closed, so their holdings cannot be imported. Reopen them first.`;
 }
+
+/**
+ * The sentences the API sends when a holdings file lacks a column the
+ * import stores something from, such as cost basis. They warn and do not
+ * stop the import: account values need none of those columns.
+ *
+ * @param {{column_warnings?: Array<string>}|null} body
+ *   The body of POST /api/investments/csv-preview or csv-import.
+ * @returns {Array<string>} Empty when the file has every column.
+ */
+function csvColumnWarnings(body) {
+  if (!body || !Array.isArray(body.column_warnings)) return [];
+  return body.column_warnings.filter(sentence => typeof sentence === 'string' && sentence !== '');
+}
