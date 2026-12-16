@@ -60,6 +60,64 @@ function _splitRowHeldCategories(row) {
   );
 }
 
+/**
+ * An amount the modal fills in itself, as input text: always signed ("+" or
+ * "-"), two decimals. An unsigned value is read with a reference amount's
+ * sign, so a prefill without its sign would flip whenever it differs from
+ * that reference: a bank amount opposite the stored one, or a piece opposite
+ * its parent.
+ * @param {number} amount Ledger-signed amount.
+ * @returns {string}
+ */
+function _splitAmountInputText(amount) {
+  const value = Number(amount);
+  const magnitude = Math.abs(value).toFixed(2);
+  if (Number(magnitude) === 0) return magnitude;
+  return value < 0 ? `-${magnitude}` : `+${magnitude}`;
+}
+
+/**
+ * The request that saves the modal. A new split is one POST; an existing one
+ * is one PUT carrying the parent amount and every piece, so the API checks
+ * the whole set and a failure leaves what was stored.
+ * @param {boolean} isEditing Whether the parent already has pieces.
+ * @param {string} parentId The parent's transaction_id.
+ * @param {number} parentAmount The parent amount as entered (ledger sign).
+ * @param {Array<Object>} pieces Pieces in the API's shape; stored ones carry `transaction_id`.
+ * @returns {{method: string, path: string, body: Object}}
+ */
+function buildSplitSaveRequest(isEditing, parentId, parentAmount, pieces) {
+  if (isEditing) {
+    return {
+      method: 'PUT',
+      path: `/api/transactions/split/${encodeURIComponent(parentId)}`,
+      body: { amount: parentAmount, splits: pieces },
+    };
+  }
+  return {
+    method: 'POST',
+    path: '/api/transactions/split',
+    body: { transaction_id: parentId, splits: pieces },
+  };
+}
+
+/**
+ * The sentence shown when a save is refused.
+ * @param {Object|null} errorBody Parsed JSON body of the failed response.
+ * @param {string} fallback Used when the body has no message.
+ * @returns {string}
+ */
+function splitSaveErrorMessage(errorBody, fallback) {
+  return (errorBody && (errorBody.error || errorBody.message)) || fallback;
+}
+
+/** The parent amount as typed, read against the stored sign; NaN when unusable. */
+function _splitEnteredParentAmount() {
+  const input = document.getElementById('split-orig-amount');
+  if (!input || !currentSplitTransaction) return NaN;
+  return _parseSplitAmount(input.value, currentSplitTransaction.amount);
+}
+
 // Open split modal for creating a new split
 function openSplitModal(txn) {
   currentSplitTransaction = txn;
@@ -69,18 +127,16 @@ function openSplitModal(txn) {
   // Populate original transaction data
   const dateStr = formatDate(txn.date);
   
-  const amountFormatted = new Intl.NumberFormat('en-US', { 
-    style: 'currency', 
-    currency: txn.iso_currency_code || 'USD' 
-  }).format(txn.amount);
-  
   document.getElementById('split-modal-title').textContent = 'Create Split Transaction';
   // A save leaves its in-progress label on the button; each opening resets it.
   document.getElementById('split-submit-btn').textContent = 'Create';
   document.getElementById('split-orig-date').textContent = dateStr;
   document.getElementById('split-orig-description').textContent = txn.description || txn.name || '';
   document.getElementById('split-orig-account').textContent = txn.bank_account || '';
-  document.getElementById('split-orig-amount').textContent = amountFormatted;
+  // A new split cannot change the parent's amount; the input only shows it.
+  const createAmountInput = document.getElementById('split-orig-amount');
+  createAmountInput.value = _splitAmountInputText(txn.amount);
+  createAmountInput.disabled = true;
   
   // Initialize with 2 empty split rows
   document.getElementById('split-rows').innerHTML = '';
@@ -94,8 +150,14 @@ function openSplitModal(txn) {
   updateSplitValidation();
 }
 
-// Open split modal for editing existing split
-async function modifySplitModal(parentTransactionId) {
+/**
+ * Open the split modal on a parent that already has pieces.
+ * @param {string} parentTransactionId
+ * @param {{parentAmount?: number}} [options] `parentAmount` starts the parent
+ *   amount input at that value instead of the stored one, so the pieces show
+ *   what is left to rebalance.
+ */
+async function modifySplitModal(parentTransactionId, options) {
   try {
     // Get split data from backend using the parent's unified transaction_id
     const response = await authenticatedFetch(
@@ -129,26 +191,27 @@ async function modifySplitModal(parentTransactionId) {
     // Populate original transaction data
     const dateStr = formatDate(parentTxn.date);
     
-    const amountFormatted = new Intl.NumberFormat('en-US', { 
-      style: 'currency', 
-      currency: parentTxn.iso_currency_code || 'USD' 
-    }).format(parentTxn.amount);
-    
     document.getElementById('split-modal-title').textContent = 'Modify Split Transaction';
     document.getElementById('split-submit-btn').textContent = 'Update';
     document.getElementById('split-orig-date').textContent = dateStr;
     document.getElementById('split-orig-description').textContent = parentTxn.description || parentTxn.name || '';
     document.getElementById('split-orig-account').textContent = parentTxn.bank_account || '';
-    document.getElementById('split-orig-amount').textContent = amountFormatted;
+    const startAmount = options && Number.isFinite(options.parentAmount)
+      ? options.parentAmount
+      : parentTxn.amount;
+    const editAmountInput = document.getElementById('split-orig-amount');
+    editAmountInput.value = _splitAmountInputText(startAmount);
+    editAmountInput.disabled = false;
     
     // Populate split rows with existing data
     document.getElementById('split-rows').innerHTML = '';
     splits.forEach(split => {
       addSplitRow(
-        split.amount,
+        _splitAmountInputText(split.amount),
         split.user_category || split.personal_finance_category?.detailed || '',
         split.user_memo || '',
-        split.description || ''
+        split.description || '',
+        split.transaction_id || ''
       );
     });
     
@@ -162,7 +225,7 @@ async function modifySplitModal(parentTransactionId) {
 }
 
 // Add a split row to the modal
-function addSplitRow(amount = '', category = '', memo = '', description = '') {
+function addSplitRow(amount = '', category = '', memo = '', description = '', pieceId = '') {
   const splitRowsContainer = document.getElementById('split-rows');
   const rowIndex = splitRows.length;
   
@@ -172,6 +235,8 @@ function addSplitRow(amount = '', category = '', memo = '', description = '') {
   // A hidden category already on the piece stays acceptable when the modal is
   // reopened to edit the split.
   rowDiv.dataset.heldCategory = category || '';
+  // A stored piece keeps its id so the save updates it in place.
+  rowDiv.dataset.pieceId = pieceId || '';
   
   rowDiv.innerHTML = `
     <div>
@@ -362,7 +427,9 @@ function removeSplitRow(rowIndex) {
 function updateSplitValidation() {
   if (!currentSplitTransaction) return;
   
-  const originalAmount = currentSplitTransaction.amount;
+  const enteredParentAmount = _splitEnteredParentAmount();
+  const parentAmountValid = Number.isFinite(enteredParentAmount);
+  const originalAmount = parentAmountValid ? enteredParentAmount : currentSplitTransaction.amount;
   let splitSum = 0;
   let validCount = 0;
   let hiddenNotice = '';
@@ -420,6 +487,8 @@ function updateSplitValidation() {
   
   if (hiddenNotice) {
     errorMsg = hiddenNotice;
+  } else if (!parentAmountValid) {
+    errorMsg = 'Enter the transaction amount.';
   } else if (validCount < 2) {
     errorMsg = 'Need at least 2 splits with both amount and category.';
   } else if (!isBalanced) {
@@ -435,7 +504,7 @@ function updateSplitValidation() {
   
   // Update submit button state
   const submitBtn = document.getElementById('split-submit-btn');
-  submitBtn.disabled = Boolean(hiddenNotice) || validCount < 2 || !isBalanced;
+  submitBtn.disabled = Boolean(hiddenNotice) || !parentAmountValid || validCount < 2 || !isBalanced;
 }
 
 // Close split modal
@@ -446,11 +515,35 @@ function closeSplitModal() {
   isEditingSplit = false;
 }
 
+/**
+ * Apply a saved split's response: the listed rows, the accounts it rebuilt
+ * and the balance column, the way the other amount edits do.
+ * @param {Object|null} data Parsed success response.
+ * @param {string|null} accountId The parent's account.
+ */
+async function _applySplitSaveResponse(data, accountId) {
+  await applyRowChangesFromResponse(data, accountId ? [accountId] : null, { siteSettlesLedger: true });
+  if (selectedAccountMode === 'single' && selectedAccountId && selectedAccountId === accountId) {
+    if (data && data.affected_balance_history) {
+      _patchBalanceHistoryCache(accountId, data.affected_balance_history);
+    } else {
+      await fetchBalanceHistory(accountId);
+    }
+  }
+}
+
 // Handle split creation/modification submission
 async function handleSplitSubmit() {
   if (!currentSplitTransaction) return;
   
+  const wasEditing = isEditingSplit;
   try {
+    const parentAmount = _splitEnteredParentAmount();
+    if (!Number.isFinite(parentAmount)) {
+      showStatus('Enter the transaction amount', 'error');
+      return;
+    }
+
     // Gather split data
     const splits = [];
     document.querySelectorAll('.split-row').forEach(row => {
@@ -461,14 +554,20 @@ async function handleSplitSubmit() {
       
       if (amountInput && amountInput.value && categoryInput && categoryInput.value) {
         const split = {
-          amount: _parseSplitAmount(amountInput.value, currentSplitTransaction.amount),
+          amount: _parseSplitAmount(amountInput.value, parentAmount),
           category: categoryInput.value,
         };
-        if (descriptionInput && descriptionInput.value.trim()) {
-          split.description = descriptionInput.value.trim();
-        }
-        if (memoInput && memoInput.value) {
-          split.user_memo = memoInput.value;
+        const description = descriptionInput ? descriptionInput.value.trim() : '';
+        const memo = memoInput ? memoInput.value : '';
+        if (wasEditing && row.dataset.pieceId) {
+          // The update keeps any stored value whose key is left out, so a
+          // stored piece sends both, blank included, or clearing one is lost.
+          split.transaction_id = row.dataset.pieceId;
+          split.description = description;
+          split.user_memo = memo;
+        } else {
+          if (description) split.description = description;
+          if (memo) split.user_memo = memo;
         }
         splits.push(split);
       }
@@ -481,70 +580,41 @@ async function handleSplitSubmit() {
     
     const submitBtn = document.getElementById('split-submit-btn');
     submitBtn.disabled = true;
-    submitBtn.textContent = isEditingSplit ? 'Updating...' : 'Creating...';
+    submitBtn.textContent = wasEditing ? 'Updating...' : 'Creating...';
     
     // Read now: closing the modal below forgets which row was being split.
     const splitAccountId = currentSplitTransaction.account_id;
 
-    const splitFallbackAccountIds = splitAccountId ? [splitAccountId] : null;
-
-    // Whether the delete's response carried the changed rows. It is applied
-    // as it arrives, so if the create then fails the list already holds the
-    // restored parent, and the catch below draws it. One without them is
-    // left to a single account fetch after the create.
-    let deleteRowsApplied = true;
-    if (isEditingSplit) {
-      // Delete old splits using the parent's transaction_id, then create new ones
-      const deleteData = await deleteSplitHelper(currentSplitTransaction.transaction_id);
-      deleteRowsApplied = responseCarriesChangedRows(deleteData);
-      if (deleteRowsApplied) {
-        // The create's answer settles the ledger.
-        await applyRowChangesFromResponse(deleteData, splitFallbackAccountIds, { siteSettlesLedger: true });
-      } else {
-        await applyAffectedAccounts(deleteData);
-      }
-    }
-    
-    // Create new splits
-    const txnId = currentSplitTransaction.transaction_id;
+    const request = buildSplitSaveRequest(
+      wasEditing, currentSplitTransaction.transaction_id, parentAmount, splits
+    );
     const response = await authenticatedFetch(
-      `${BACKEND_URL}/api/transactions/split`,
+      `${BACKEND_URL}${request.path}`,
       {
-        method: 'POST',
+        method: request.method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          transaction_id: txnId,
-          splits: splits
-        })
+        body: JSON.stringify(request.body)
       }
     );
     
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.error || 'Failed to create split');
+      const errorBody = await response.json().catch(() => null);
+      throw new Error(splitSaveErrorMessage(errorBody, wasEditing ? 'Failed to update split' : 'Failed to create split'));
     }
     
-    const createData = await response.json().catch(() => null);
-    const wasEditing = isEditingSplit;
+    const saveData = await response.json().catch(() => null);
     closeSplitModal();
     showStatus(wasEditing ? 'Split updated successfully' : 'Split created successfully', 'success');
 
-    // The delete's rows were never applied, so the account is fetched again
-    // whatever the create's answer carries.
-    const createChanges = deleteRowsApplied
-      ? createData
-      : { ...createData, affected_transactions: undefined };
-    await applyRowChangesFromResponse(createChanges, splitFallbackAccountIds);
+    await _applySplitSaveResponse(saveData, splitAccountId);
     renderTransactionTable();
     
   } catch (error) {
+    // The modal stays open with the entries as typed; only the button resets.
     showStatus(`Error: ${error.message}`, 'error');
     const submitBtn = document.getElementById('split-submit-btn');
-    submitBtn.disabled = false;
-    submitBtn.textContent = isEditingSplit ? 'Update' : 'Create';
-    // An update that deleted the old pieces before failing has already
-    // changed the list; show it as it now is.
-    renderTransactionTable();
+    submitBtn.textContent = wasEditing ? 'Update' : 'Create';
+    updateSplitValidation();
   }
 }
 

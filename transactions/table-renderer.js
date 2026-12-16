@@ -1021,7 +1021,7 @@ function renderTransactionTable() {
           ${showBankAccountColumn ? `<td>${escapeHtml(split.bank_account || txn.bank_account || '')}</td>` : ''}
           <td class="description-column" data-field="description">
             <div class="desc-two-line">
-              <div class="desc-top-line">${waitingBadgesHtml}<span class="split-badge" title="Split transaction">✂</span> ${splitBrokenBadge}${pendingBadge}<span class="${splitTopLineClass}" title="${escapeHtml(splitDisplayName)}">${escapeHtml(splitTopLineText)}</span></div>
+              <div class="desc-top-line">${waitingBadgesHtml}<span class="split-badge" title="Split transaction">✂</span> ${splitBrokenBadge}${_splitPieceModifiedBadge(txn)}${pendingBadge}<span class="${splitTopLineClass}" title="${escapeHtml(splitDisplayName)}">${escapeHtml(splitTopLineText)}</span></div>
               <div class="desc-memo-line">${splitMemoLineHtml}</div>
             </div>
           </td>`;

@@ -1,3 +1,5 @@
+> **Superseded (2026-12):** built as `PUT /api/transactions/split/<parent_transaction_id>`; see the API's transactions docs. Do not build from this request.
+
 # Backend Request: Modify Transaction With Splits (Unified)
 
 **Date:** 2026-04-11  

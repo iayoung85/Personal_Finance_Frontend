@@ -83,6 +83,28 @@ function _amountModifiedBadge(txn) {
 
 
 /**
+ * The Modified badge for a piece of a split. The flag lives on the parent,
+ * so every piece of a modified parent shows it, with the parent's bank amount
+ * in the hover; pieces of any other parent show nothing.
+ *
+ * @param {Object} parentTxn - The split's parent record.
+ * @returns {string} HTML fragment (possibly empty).
+ */
+function _splitPieceModifiedBadge(parentTxn) {
+  if (!parentTxn || !parentTxn.amount_modified) return '';
+  const bankAmount = (parentTxn.plaid_amount === null || parentTxn.plaid_amount === undefined)
+    ? NaN
+    : Number(parentTxn.plaid_amount);
+  // A piece's menu also offers Reset to Plaid, which removes the split, so
+  // the hover names the action that keeps it.
+  const title = Number.isFinite(bankAmount)
+    ? `Bank shows ${_fmtCurrency(bankAmount, parentTxn.iso_currency_code)} — right-click and choose "↺ Use bank amount" to rebalance the split at the bank's amount`
+    : 'Amount edited by user — change it in the split editor';
+  return `<span class="source-badge amount-modified" title="${escapeHtml(title)}">✎ Modified</span> `;
+}
+
+
+/**
  * The attributes a date or amount cell carries while a closed account
  * freezes it: the cell is not editable, and says why on hover and on click.
  *

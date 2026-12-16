@@ -429,6 +429,34 @@ function _canResetToPlaid(txnData) {
 }
 
 /**
+ * Whether "Use bank amount" may be offered for a split parent: a bank row
+ * (plaid source, pending, cleared or converted) whose amount the user
+ * changed and whose bank amount is known.
+ * @param {Object|null} parentTxn The split's parent as the page holds it.
+ * @returns {boolean}
+ */
+function _canUseBankAmount(parentTxn) {
+  if (!parentTxn || parentTxn.source !== 'plaid' || !parentTxn.amount_modified) return false;
+  if (!['pending', 'cleared', 'converted'].includes(parentTxn.status)) return false;
+  if (parentTxn.plaid_amount === null || parentTxn.plaid_amount === undefined) return false;
+  return Number.isFinite(Number(parentTxn.plaid_amount));
+}
+
+/**
+ * The Use bank amount entry on a piece of a changed bank row. Its label must
+ * not read like Reset to Plaid, which removes the split.
+ *
+ * @returns {{label: string, action: string, separator: boolean}}
+ */
+function _useBankAmountItem() {
+  return {
+    label: '↺ Use bank amount',
+    action: 'use-bank-amount',
+    separator: false,
+  };
+}
+
+/**
  * The Reset to Plaid entry.
  *
  * @returns {{label: string, action: string, separator: boolean}}
@@ -570,6 +598,11 @@ function _buildMenuItemsForRow(txnData) {
       _pushMenuItems(billLinkItems, _addToBillItem(txnData, getTransactionType(txnData)), _removeFromBillItem(txnData));
       if (_isWaitingMatchMenuRow(txnData)) _lockWaitingMatchItems(billLinkItems);
       splitItems.push(...billLinkItems);
+    }
+    // A piece of a changed bank row may go back to the bank's amount; the
+    // split editor opens there so the pieces are rebalanced in the same save.
+    if (txnData.isSplitChild && _canUseBankAmount(txnData.parentTransaction)) {
+      splitItems.push(_useBankAmountItem());
     }
     // A split bank row keeps its menu to Reset to Plaid, which removes the split.
     if (_canResetToPlaid(txnData)) {
@@ -1018,6 +1051,9 @@ function _dispatchContextAction(action, txnData) {
       break;
     case 'reset-to-plaid':
       _handleContextResetToPlaid(txnData);
+      break;
+    case 'use-bank-amount':
+      _handleContextUseBankAmount(txnData);
       break;
     case 'inspect-data':
       _handleContextInspectData(txnData);
@@ -1793,6 +1829,16 @@ async function _handleContextResetToPlaid(txnData) {
   } catch (networkError) {
     showStatus(`Failed to reset transaction: ${networkError.message}`, 'error');
   }
+}
+
+/**
+ * Open the split editor on a piece's parent with the bank's amount already in
+ * the amount input. Nothing is sent until the user rebalances and saves.
+ */
+function _handleContextUseBankAmount(txnData) {
+  const parentTxn = txnData.parentTransaction;
+  if (!_canUseBankAmount(parentTxn)) return;
+  modifySplitModal(parentTxn.transaction_id, { parentAmount: Number(parentTxn.plaid_amount) });
 }
 
 // ─── Inspect Data handler ─────────────────────────────────────

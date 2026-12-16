@@ -585,17 +585,43 @@ async function _forceMatchRowClickHandler(event) {
 
     if (result.splits_need_repair) {
       showStatus(
-        'Force match applied — but split amounts no longer add up. Open the transaction to repair splits.',
+        'Force match applied — but split amounts no longer add up. Rebalance the pieces and save.',
         'warning'
       );
     } else {
       showStatus('Force match applied successfully', 'success');
     }
 
-    _refreshAfterReconciliation(result);
+    await _refreshAfterReconciliation(result);
+    _openSplitRepairAfterMatch(result);
   } catch (matchError) {
     showStatus(`Force match failed: ${matchError.message}`, 'error');
   }
+}
+
+/**
+ * The surviving bank row a hand match left with pieces that no longer add up.
+ * A manual match answers with `transaction_id`, a force match with
+ * `target_plaid_transaction_id`.
+ *
+ * @param {Object|null} result Parsed JSON body of the match.
+ * @returns {string|null} The row to open the split editor on, or null.
+ */
+function splitRepairTargetId(result) {
+  if (!result || !result.splits_need_repair) return null;
+  return result.transaction_id || result.target_plaid_transaction_id || null;
+}
+
+/**
+ * Open the split editor on the bank row after a hand match that left its
+ * pieces off, at the bank's amount. Approving a match never calls this: an
+ * approval can be in bulk, so Split broken and Repair cover that case.
+ *
+ * @param {Object|null} result Parsed JSON body of the match.
+ */
+function _openSplitRepairAfterMatch(result) {
+  const targetId = splitRepairTargetId(result);
+  if (targetId) modifySplitModal(targetId);
 }
 
 /**
@@ -789,7 +815,7 @@ async function _matchToTransactionRowClickHandler(event) {
 
     if (result.splits_need_repair) {
       showStatus(
-        'Transactions matched — but split amounts no longer add up. Open the transaction to repair splits.',
+        'Transactions matched — but split amounts no longer add up. Rebalance the pieces and save.',
         'warning'
       );
     } else {
@@ -797,6 +823,7 @@ async function _matchToTransactionRowClickHandler(event) {
     }
 
     fetchBalanceHistory(result.account_id);
+    _openSplitRepairAfterMatch(result);
   } catch (matchError) {
     showStatus(`Match failed: ${matchError.message}`, 'error');
   }
