@@ -95,10 +95,9 @@ function _splitPieceModifiedBadge(parentTxn) {
   const bankAmount = (parentTxn.plaid_amount === null || parentTxn.plaid_amount === undefined)
     ? NaN
     : Number(parentTxn.plaid_amount);
-  // A piece's menu also offers Reset to Plaid, which removes the split, so
-  // the hover names the action that keeps it.
+  // The hover names the menu item that rebalances the pieces at the bank's amount.
   const title = Number.isFinite(bankAmount)
-    ? `Bank shows ${_fmtCurrency(bankAmount, parentTxn.iso_currency_code)} — right-click and choose "↺ Use bank amount" to rebalance the split at the bank's amount`
+    ? `Bank shows ${_fmtCurrency(bankAmount, parentTxn.iso_currency_code)} — right-click and choose "↺ Reset amount to Plaid…" to rebalance the split at the bank's amount`
     : 'Amount edited by user — change it in the split editor';
   return `<span class="source-badge amount-modified" title="${escapeHtml(title)}">✎ Modified</span> `;
 }

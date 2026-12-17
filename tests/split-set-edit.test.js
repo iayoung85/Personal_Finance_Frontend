@@ -308,12 +308,12 @@ test('pieces of a modified parent show the badge with the bank amount', () => {
   assert.equal(badge.api._splitPieceModifiedBadge(bankParent({ amount_modified: false })), '');
 });
 
-test('the piece badge hover names Use bank amount, not Reset to Plaid', () => {
+test('the piece badge hover names Reset amount to Plaid, not the whole-transaction reset', () => {
   const html = badge.api._splitPieceModifiedBadge(bankParent());
   const title = html.match(/title="([^"]*)"/)[1].replace(/&quot;/g, '"');
-  assert.match(title, /Use bank amount/);
+  assert.match(title, /Reset amount to Plaid…/);
   assert.match(title, /\$100\.00/);
-  assert.doesNotMatch(title, /reset/i);
+  assert.doesNotMatch(title, /Reset transaction/);
 });
 
 // ── Menu item ──────────────────────────────────────────────────

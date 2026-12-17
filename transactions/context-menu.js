@@ -412,7 +412,7 @@ function _pushMenuItems(items, ...candidates) {
 const RESET_TO_PLAID_STATUSES = new Set(['pending', 'cleared', 'converted']);
 
 /**
- * Whether the row is a bank row that may offer "Reset to Plaid": source
+ * Whether the row is a bank row that may offer "Reset transaction to Plaid": source
  * plaid, status pending, cleared or converted (each keeps the bank's stored
  * data), not a split piece, and not a side of a waiting match. Whether the reset can run
  * (a transfer pair, a missing bank amount) is the API's call, which answers
@@ -429,7 +429,7 @@ function _canResetToPlaid(txnData) {
 }
 
 /**
- * Whether "Use bank amount" may be offered for a split parent: a bank row
+ * Whether "Reset amount to Plaid…" may be offered for a split parent: a bank row
  * (plaid source, pending, cleared or converted) whose amount the user
  * changed and whose bank amount is known.
  * @param {Object|null} parentTxn The split's parent as the page holds it.
@@ -443,27 +443,28 @@ function _canUseBankAmount(parentTxn) {
 }
 
 /**
- * The Use bank amount entry on a piece of a changed bank row. Its label must
- * not read like Reset to Plaid, which removes the split.
+ * The Reset amount to Plaid entry on a piece of a changed bank row. It opens
+ * the split editor at the bank's amount, since the pieces must be rebalanced
+ * with it; the ellipsis says a step follows.
  *
  * @returns {{label: string, action: string, separator: boolean}}
  */
 function _useBankAmountItem() {
   return {
-    label: '↺ Use bank amount',
+    label: '↺ Reset amount to Plaid…',
     action: 'use-bank-amount',
     separator: false,
   };
 }
 
 /**
- * The Reset to Plaid entry.
+ * The Reset transaction to Plaid entry.
  *
  * @returns {{label: string, action: string, separator: boolean}}
  */
 function _resetToPlaidItem() {
   return {
-    label: '↺ Reset to Plaid',
+    label: '↺ Reset transaction to Plaid',
     action: 'reset-to-plaid',
     separator: false,
   };
@@ -604,7 +605,7 @@ function _buildMenuItemsForRow(txnData) {
     if (txnData.isSplitChild && _canUseBankAmount(txnData.parentTransaction)) {
       splitItems.push(_useBankAmountItem());
     }
-    // A split bank row keeps its menu to Reset to Plaid, which removes the split.
+    // A split bank row keeps its menu to Reset transaction to Plaid, which removes the split.
     if (_canResetToPlaid(txnData)) {
       splitItems.push(_resetToPlaidItem());
     }
@@ -759,7 +760,7 @@ function _buildMenuItemsForRow(txnData) {
     }
     if ((isPlaid || isPlaidConverted) && txnData.amountModified) {
       items.push({
-        label: '↺ Reset Plaid Amount',
+        label: '↺ Reset amount to Plaid',
         action: 'reset-plaid-amount',
         separator: false,
       });
@@ -834,18 +835,18 @@ function _buildMenuItemsForRow(txnData) {
     }
   }
 
-  // "Reset Plaid Amount" — visible only when the user has overridden the
+  // "Reset amount to Plaid" — visible only when the user has overridden the
   // original Plaid-reported amount. Restores the value from plaid_raw_blob
   // and clears the amount_modified flag.
   if ((isPlaid || isPlaidConverted) && txnData.amountModified) {
     items.push({
-      label: '↺ Reset Plaid Amount',
+      label: '↺ Reset amount to Plaid',
       action: 'reset-plaid-amount',
       separator: false,
     });
   }
 
-  // "Reset to Plaid" — every bank row, pending or posted, that is not on a waiting match.
+  // "Reset transaction to Plaid" — every bank row, pending or posted, that is not on a waiting match.
   // Strips the user's changes and puts the bank's amount and date back.
   if (_canResetToPlaid(txnData)) {
     items.push(_resetToPlaidItem());
@@ -1772,7 +1773,7 @@ async function _handleContextResetPlaidAmount(txnData) {
   }
 }
 
-/** What the Reset to Plaid confirm tells the user before anything is sent. */
+/** What the Reset transaction to Plaid confirm tells the user before anything is sent. */
 const RESET_TO_PLAID_CONFIRM_TEXT = [
   "Reset this transaction to the bank's data?",
   '',
@@ -1789,12 +1790,12 @@ const RESET_TO_PLAID_CONFIRM_TEXT = [
  */
 function _resetToPlaidSuccessMessage(data) {
   if (data && data.rematched) {
-    return "Reset to Plaid. The bill's occurrence was matched to another bank transaction.";
+    return "Transaction reset to Plaid. The bill's occurrence was matched to another bank transaction.";
   }
   if (data && data.recreated_transaction_id) {
-    return "Reset to Plaid. The bill's occurrence is back as its own row.";
+    return "Transaction reset to Plaid. The bill's occurrence is back as its own row.";
   }
-  return 'Reset to Plaid';
+  return 'Transaction reset to Plaid';
 }
 
 /**

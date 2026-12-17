@@ -154,7 +154,7 @@ const PENDING_MATCH_HIDE_REASON = 'Unmatch this pending transaction before hidin
 
 /** Why a pending bank row that took a match or import is not offered Hide. */
 const MERGED_PENDING_HIDE_REASON = 'A match or import was merged into this pending transaction, '
-  + 'and hiding it could lose that. Reset to Plaid first, which takes the merged data off.';
+  + 'and hiding it could lose that. Reset transaction to Plaid first, which takes the merged data off.';
 
 /**
  * Whether a row is either side of a waiting match: the Plaid row that

@@ -135,10 +135,10 @@ function hideItem(localTransaction, txnExtra) {
   }).find(item => item.action === 'hide');
 }
 
-test('Hide is greyed out, pointing at Reset to Plaid, on a pending row that took a match or import', () => {
+test('Hide is greyed out, pointing at Reset transaction to Plaid, on a pending row that took a match or import', () => {
   const refused = hideItem({ ...PENDING_ROW, hide_refused_after_merge: true });
   assert.equal(refused.disabled, true);
-  assert.match(refused.disabledReason, /Reset to Plaid first/);
+  assert.match(refused.disabledReason, /Reset transaction to Plaid first/);
   const free = hideItem({ ...PENDING_ROW, hide_refused_after_merge: false });
   assert.ok(!free.disabled);
 });
