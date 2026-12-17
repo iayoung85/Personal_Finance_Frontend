@@ -148,7 +148,8 @@ test('accepting the confirm names both rows, sends the match and leaves the mode
   assert.equal(calls.stopped, 1);
   assert.equal(calls.prevented, 1);
   assert.deepEqual(page.confirms, [
-    'Match "Shine Shop car wash" (-$21.19, 2026-12-12) to "Budget Car Rental" (-$30.68, 2026-11-06)?',
+    'Match "Shine Shop car wash" (-$21.19, 2026-12-12) to "Budget Car Rental" (-$30.68, 2026-11-06)?\n\n'
+      + "The bank's amount, -$30.68, replaces -$21.19.",
   ]);
   assert.equal(page.api.isPickModeActive(), false);
   assert.match(page.requests[0].url, /\/api\/transactions\/resolution\/match$/);

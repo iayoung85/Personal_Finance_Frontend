@@ -744,6 +744,35 @@ function _matchRowLabel(txn) {
 }
 
 /**
+ * The question asked before a hand match. When the amounts differ it says
+ * the bank's amount wins; when the row being matched is split, it also says
+ * the pieces will be left off and how they get repaired, because the merge
+ * is saved before the split editor opens and cannot be taken back.
+ *
+ * @param {Object} sourceTxn - The row being matched.
+ * @param {Object} bankTxn - The bank row picked for it.
+ * @returns {string}
+ */
+function matchConfirmMessage(sourceTxn, bankTxn) {
+  const question = `Match ${_matchRowLabel(sourceTxn)} to ${_matchRowLabel(bankTxn)}?`;
+  const sourceCents = Math.round(Number(sourceTxn.amount) * 100);
+  const bankCents = Math.round(Number(bankTxn.amount) * 100);
+  if (sourceCents === bankCents) return question;
+
+  const amountNote = `The bank's amount, ${_formatCurrency(bankTxn.amount)}, replaces ${_formatCurrency(sourceTxn.amount)}.`;
+  const pieces = Array.isArray(sourceTxn.splits) ? sourceTxn.splits : [];
+  if (!sourceTxn.is_split || pieces.length === 0) {
+    return `${question}\n\n${amountNote}`;
+  }
+
+  const piecesCents = pieces.reduce((sum, piece) => sum + Math.round(Number(piece.amount) * 100), 0);
+  const splitNote = `This row is split, and its pieces add up to ${_formatCurrency(piecesCents / 100)}. `
+    + 'They will not add up to the new amount, so the split editor opens next to rebalance them. '
+    + 'The match cannot be undone: canceling the editor leaves the split marked broken until you repair it.';
+  return `${question}\n\n${amountNote}\n\n${splitNote}`;
+}
+
+/**
  * Enter Match to Transaction pick mode for a missing, hand-entered,
  * not-yet-due or bill row: close any modal, show the instruction banner and
  * let the user click the bank row it belongs to.
@@ -798,7 +827,7 @@ async function _matchToTransactionRowClickHandler(event) {
   }
 
   // Declining leaves the mode on so the user can pick another row.
-  if (!confirm(`Match ${_matchRowLabel(sourceTxn)} to ${_matchRowLabel(clickedTxn)}?`)) return;
+  if (!confirm(matchConfirmMessage(sourceTxn, clickedTxn))) return;
 
   exitPickMode();
 

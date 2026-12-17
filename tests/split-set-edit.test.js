@@ -87,6 +87,15 @@ function modalHarness(fetchResult, options = {}) {
     'split-orig-amount': { value: parentAmountText },
     'split-submit-btn': { textContent: 'Update', disabled: false },
     'split-modal': { classList: { add() {}, remove() {} } },
+    'split-validation-error': {
+      textContent: '',
+      classList: {
+        hidden: true,
+        add(name) { if (name === 'hidden') this.hidden = true; },
+        remove(name) { if (name === 'hidden') this.hidden = false; },
+        toggle() {},
+      },
+    },
   };
   const rows = pieces.map(([id, amount, category, description = '', memo = '']) => {
     const fields = {
@@ -140,6 +149,9 @@ test('a failed PUT keeps the modal open and shows the API error', async () => {
   assert.match(h.calls.status[0][0], /splits add up/);
   assert.notEqual(h.ctx.currentSplitTransaction, null);
   assert.equal(h.els['split-submit-btn'].textContent, 'Update');
+  // The toast sits behind the modal overlay, so the refusal is on the modal too.
+  assert.match(h.els['split-validation-error'].textContent, /splits add up/);
+  assert.equal(h.els['split-validation-error'].classList.hidden, false);
 });
 
 const okSave = { ok: true, json: async () => ({ message: 'ok' }) };
@@ -278,6 +290,27 @@ test('a hand match that left pieces off opens the editor; approving does not', (
   assert.deepEqual(opened, ['bank1', 'bank2']);
   res.api._openSplitRepairAfterMatch({ matched: true, transaction_id: 'bank3' });
   assert.deepEqual(opened, ['bank1', 'bank2']);
+});
+
+test('the hand-match question warns when a split row will be left off', () => {
+  const res = load(['transactions/resolution.js'], 'matchConfirmMessage', {});
+  const bank = { description: 'Fee', amount: -2.95, date: '2026-12-03' };
+  const splitRow = {
+    description: 'Energy', amount: -146.59, date: '2026-12-15', is_split: true,
+    splits: [{ amount: -100 }, { amount: -46.59 }],
+  };
+
+  const splitMessage = res.api.matchConfirmMessage(splitRow, bank);
+  assert.match(splitMessage, /bank's amount, -\$2\.95, replaces -\$146\.59/);
+  assert.match(splitMessage, /pieces add up to -\$146\.59/);
+  assert.match(splitMessage, /cannot be undone/);
+
+  const unsplitMessage = res.api.matchConfirmMessage({ ...splitRow, is_split: false, splits: [] }, bank);
+  assert.match(unsplitMessage, /replaces -\$146\.59/);
+  assert.doesNotMatch(unsplitMessage, /split/);
+
+  const sameAmount = res.api.matchConfirmMessage(splitRow, { ...bank, amount: -146.59 });
+  assert.equal(sameAmount, 'Match "Energy" (-$146.59, 2026-12-15) to "Fee" (-$146.59, 2026-12-03)?');
 });
 
 test('only the two hand-match paths call the repair opener', () => {

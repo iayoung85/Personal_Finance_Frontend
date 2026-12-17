@@ -1061,14 +1061,19 @@ function renderTransactionTable() {
 
         // Type/source column after category (matching normal row order)
         if (optionalFields.includes('source')) {
-          const isConverted = txn.source === 'plaid' && txn.status === 'converted';
-          const sourceLabel = txn.source === 'manual' ? 'Manual' : isConverted ? 'Prior Download' : 'Downloaded';
-          const sourceCssClass = txn.source === 'manual' ? 'manual' : isConverted ? 'plaid-converted' : 'plaid';
-          const waitingSource = pieceTreatment.sourceBadge;
-          const sourceBadge = waitingSource
-            ? `<span class="source-badge ${waitingSource.cssClass}" data-tooltip="${waitingSource.title}">${waitingSource.label}</span>`
-            : `<span class="source-badge ${sourceCssClass}">${sourceLabel}</span>`;
-          rowHtml += `<td>${sourceBadge}</td>`;
+          const pieceSource = pieceTreatment.sourceBadge || splitPieceSourceBadge({
+            txn,
+            txnId: parentTxnId,
+            accountId: txn.account_id || '',
+            currentFullCategory: '',
+            isBill: !!txn.is_bill,
+            isTransfer: false,
+            isPendingRow,
+            isFutureBlockRow,
+            isMissingRow,
+            rowType: txnRowType,
+          });
+          rowHtml += `<td><span class="source-badge ${pieceSource.cssClass}" data-tooltip="${pieceSource.title}">${pieceSource.label}</span></td>`;
         }
         
         // Add optional field columns

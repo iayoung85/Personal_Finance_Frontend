@@ -615,6 +615,13 @@ async function handleSplitSubmit() {
     const submitBtn = document.getElementById('split-submit-btn');
     submitBtn.textContent = wasEditing ? 'Update' : 'Create';
     updateSplitValidation();
+    // The page's status toast sits behind the modal overlay, so the refusal
+    // is shown on the modal's own error line until the next edit re-validates.
+    const errorDiv = document.getElementById('split-validation-error');
+    if (errorDiv) {
+      errorDiv.textContent = error.message;
+      errorDiv.classList.remove('hidden');
+    }
   }
 }
 

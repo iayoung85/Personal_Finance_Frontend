@@ -105,6 +105,19 @@ function _splitPieceModifiedBadge(parentTxn) {
 
 
 /**
+ * The source badge a split's pieces carry: the one their parent would show.
+ * The parent is never drawn, so the pieces speak for it; without this a
+ * missing or scheduled parent's pieces would claim to be downloaded.
+ *
+ * @param {Object} parentCtx - The row context the parent would render with.
+ * @returns {{label: string, cssClass: string, title: string}}
+ */
+function splitPieceSourceBadge(parentCtx) {
+  return renderRowByType(parentCtx).sourceBadge;
+}
+
+
+/**
  * The attributes a date or amount cell carries while a closed account
  * freezes it: the cell is not editable, and says why on hover and on click.
  *
