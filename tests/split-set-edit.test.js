@@ -78,6 +78,7 @@ function modalHarness(fetchResult, options = {}) {
     parentAmountText = '-120.00',
     storedAmount = -100,
     isEditing = true,
+    focusedPiece = null,
     pieces = [
       ['p1_split_0', '-70', 'Food'],
       ['', '-50', 'Fun'],
@@ -87,6 +88,15 @@ function modalHarness(fetchResult, options = {}) {
     'split-orig-amount': { value: parentAmountText },
     'split-submit-btn': { textContent: 'Update', disabled: false },
     'split-modal': { classList: { add() {}, remove() {} } },
+    'split-sum': { textContent: '' },
+    'split-remaining': {
+      textContent: '',
+      title: '',
+      classes: new Set(),
+      classList: {
+        toggle(name, on) { const set = els['split-remaining'].classes; if (on) set.add(name); else set.delete(name); },
+      },
+    },
     'split-validation-error': {
       textContent: '',
       classList: {
@@ -107,10 +117,17 @@ function modalHarness(fetchResult, options = {}) {
     return { dataset: { pieceId: id }, querySelector: sel => fields[sel] };
   });
   const calls = { status: [], closed: 0, fetches: [] };
+  const summaryBox = {
+    classes: new Set(),
+    classList: { toggle(name, on) { if (on) summaryBox.classes.add(name); else summaryBox.classes.delete(name); } },
+  };
+  els.summaryBox = summaryBox;
   const sandbox = {
     document: {
       getElementById: id => els[id] || { textContent: '', classList: { toggle() {}, add() {}, remove() {} } },
       querySelectorAll: sel => (sel === '.split-row' ? rows : []),
+      querySelector: sel => (sel === '.split-rows-validation' ? summaryBox : null),
+      activeElement: focusedPiece === null ? null : rows[focusedPiece].querySelector('.split-amount-input'),
     },
     BACKEND_URL: '',
     authenticatedFetch: async (url, opts) => { calls.fetches.push({ url, opts }); return fetchResult; },
@@ -128,7 +145,7 @@ function modalHarness(fetchResult, options = {}) {
   };
   const { api, sandbox: ctx } = load(
     ['transactions/split-transactions.js'],
-    'handleSplitSubmit',
+    'handleSplitSubmit, updateSplitValidation',
     sandbox,
   );
   return { api, ctx, els, calls };
@@ -152,6 +169,49 @@ test('a failed PUT keeps the modal open and shows the API error', async () => {
   // The toast sits behind the modal overlay, so the refusal is on the modal too.
   assert.match(h.els['split-validation-error'].textContent, /splits add up/);
   assert.equal(h.els['split-validation-error'].classList.hidden, false);
+});
+
+test('Remaining leaves out the piece being typed and holds still while it is typed', () => {
+  const parent = { parentAmountText: '-146.59', storedAmount: -146.59 };
+  const typing = amount => {
+    const h = modalHarness(null, { ...parent, focusedPiece: 1, pieces: [['p1_split_0', '-100', 'Shopping'], ['p1_split_1', amount, 'Dining']] });
+    h.api.updateSplitValidation();
+    return h;
+  };
+  for (const partial of ['-4', '-46', '-46.5']) {
+    const h = typing(partial);
+    assert.equal(h.els['split-remaining'].textContent, '-$46.59');
+    assert.ok(h.els['split-remaining'].classes.has('unbalanced'));
+    assert.equal(h.els['split-submit-btn'].disabled, true);
+    assert.equal(h.els.summaryBox.classes.has('ready'), false);
+  }
+  const done = typing('-46.59');
+  assert.equal(done.els['split-remaining'].textContent, '-$46.59');
+  assert.match(done.els['split-remaining'].title, /this piece needs/);
+  // The whole split balances, so it turns green and Update is on.
+  assert.ok(done.els['split-remaining'].classes.has('balanced'));
+  assert.equal(done.els['split-submit-btn'].disabled, false);
+  // The summary box goes green with Update.
+  assert.ok(done.els.summaryBox.classes.has('ready'));
+});
+
+test('with no piece being typed, Remaining counts every piece', () => {
+  const h = modalHarness(null, {
+    parentAmountText: '-146.59', storedAmount: -146.59,
+    pieces: [['p1_split_0', '-100', 'Shopping'], ['p1_split_1', '-40', 'Dining']],
+  });
+  h.api.updateSplitValidation();
+  assert.equal(h.els['split-remaining'].textContent, '-$6.59');
+  assert.equal(h.els['split-remaining'].title, '');
+});
+
+test('a new piece with no category yet reads the same while typed', () => {
+  const h = modalHarness(null, {
+    parentAmountText: '-146.59', storedAmount: -146.59, isEditing: false, focusedPiece: 1,
+    pieces: [['', '-100', 'Shopping'], ['', '-46', '']],
+  });
+  h.api.updateSplitValidation();
+  assert.equal(h.els['split-remaining'].textContent, '-$46.59');
 });
 
 const okSave = { ok: true, json: async () => ({ message: 'ok' }) };

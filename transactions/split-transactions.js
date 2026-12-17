@@ -242,7 +242,8 @@ function addSplitRow(amount = '', category = '', memo = '', description = '', pi
     <div>
       <div class="split-row-label">Amount</div>
       <input type="text" inputmode="decimal" value="${amount}" placeholder="0.00" class="split-amount-input" 
-             onchange="updateSplitValidation()" oninput="updateSplitValidation()">
+             onchange="updateSplitValidation()" oninput="updateSplitValidation()"
+             onfocus="updateSplitValidation()" onblur="updateSplitValidation()">
     </div>
     <div>
       <div class="split-row-label">Description (Optional)</div>
@@ -433,12 +434,18 @@ function updateSplitValidation() {
   let splitSum = 0;
   let validCount = 0;
   let hiddenNotice = '';
+  // The piece whose amount is being typed: Remaining leaves it out, so it
+  // reads as what that piece needs and holds still while it is typed.
+  let typedPieceAmount = 0;
+  let isTypingPiece = false;
   
   // Get all split rows with values
   const rowElements = document.querySelectorAll('.split-row');
   rowElements.forEach(row => {
     const amountInput = row.querySelector('.split-amount-input');
     const categoryInput = row.querySelector('.split-category-autocomplete');
+    const isTypedPiece = Boolean(amountInput) && amountInput === document.activeElement;
+    if (isTypedPiece) isTypingPiece = true;
 
     if (categoryInput && !hiddenNotice) {
       hiddenNotice = hiddenCategoryEntry(
@@ -451,6 +458,7 @@ function updateSplitValidation() {
       if (!isNaN(amount)) {
         splitSum += amount;
         validCount++;
+        if (isTypedPiece) typedPieceAmount = amount;
       }
     }
   });
@@ -462,9 +470,7 @@ function updateSplitValidation() {
   const sumFormatted = currencyFormatter.format(splitSum);
   const remaining = originalAmount - splitSum;
   const remainingFormatted = currencyFormatter.format(remaining);
-  
-  document.getElementById('split-sum').textContent = sumFormatted;
-  document.getElementById('split-remaining').textContent = remainingFormatted;
+  const shownRemaining = remaining + typedPieceAmount;
   
   // Update the sign-convention hint so users know what bare numbers mean
   const hintElement = document.getElementById('split-sign-hint');
@@ -474,9 +480,13 @@ function updateSplitValidation() {
   }
   
   document.getElementById('split-sum').textContent = sumFormatted;
-  document.getElementById('split-remaining').textContent = remainingFormatted;
-  
   const remainingElement = document.getElementById('split-remaining');
+  remainingElement.textContent = currencyFormatter.format(shownRemaining);
+  remainingElement.title = isTypingPiece
+    ? 'What this piece needs for the split to balance'
+    : '';
+  // The color follows the whole split, typed piece included, so it turns
+  // green the moment the typed amount balances it.
   const isBalanced = Math.abs(remaining) < 0.01;
   remainingElement.classList.toggle('balanced', isBalanced);
   remainingElement.classList.toggle('unbalanced', !isBalanced);
@@ -505,6 +515,10 @@ function updateSplitValidation() {
   // Update submit button state
   const submitBtn = document.getElementById('split-submit-btn');
   submitBtn.disabled = Boolean(hiddenNotice) || !parentAmountValid || validCount < 2 || !isBalanced;
+
+  // The summary box is amber until the split can be saved, then soft green.
+  const summaryBox = document.querySelector('.split-rows-validation');
+  if (summaryBox) summaryBox.classList.toggle('ready', !submitBtn.disabled);
 }
 
 // Close split modal

@@ -4662,6 +4662,12 @@ td[data-closed-lock] {
   margin-bottom: 12px;
 }
 
+/* Ready to save: the box goes soft green with the Remaining figure. */
+.split-rows-validation.ready {
+  background: var(--color-success-bg);
+  border-color: var(--color-success-border);
+}
+
 .split-sum-tracker {
   display: flex;
   gap: 16px;
