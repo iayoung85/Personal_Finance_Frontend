@@ -33,6 +33,10 @@ let _fetchAbortController = null;
 // backfill that outlives fetchAllTransactions(). A background revalidation
 // checks it so it never starts on top of a load the user is waiting on.
 let _transactionLoadsInFlight = 0;
+
+// The API's exact error text when the user has no active bank connection.
+// It sends no code for this case, so the text itself is the contract:
+// change it only together with orchestrate_user_sync in the API.
 const NO_ACTIVE_PLAID_ITEMS_ERROR_MESSAGE = 'No active Plaid items found';
 
 function _recordNetworkMetric(url, method, status) {
